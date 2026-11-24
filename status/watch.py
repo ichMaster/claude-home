@@ -21,7 +21,23 @@ HOME = path("paths.home")
 STATE = HOME / "status" / "state" / "watch.json"
 # `auth` (t1187): a lost Claude login is otherwise silent — the session is alive and mute
 DEFAULT_PROBES = ["alarm", "loe", "host", "services", "auth"]
-PROBES = sys.argv[1:] or DEFAULT_PROBES
+
+
+def probe_list(argv, configured):
+    """Which probes this run watches: the command line, then `watch.probes`, then the
+    default (t1259). A non-list or empty configured value falls back to the default — an
+    empty list would make run.sh return nothing, which this script reads as a dead run."""
+    named = [str(x).strip() for x in argv if str(x).strip()]
+    if named:
+        return named
+    if isinstance(configured, list):
+        names = [str(x).strip() for x in configured if str(x).strip()]
+        if names:
+            return names
+    return list(DEFAULT_PROBES)
+
+
+PROBES = probe_list(sys.argv[1:], conf("watch.probes", None))
 REMIND_AFTER = conf("watch.remind_after_sec", 3 * 3600)  # reminder for a lasting alert
 PROBE_TIMEOUT = conf("watch.probe_timeout_sec", 300)     # a wedged probe must not hang the run
 NOTIFY_TIMEOUT = conf("watch.notify_timeout_sec", 180)

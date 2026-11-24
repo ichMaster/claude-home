@@ -167,3 +167,32 @@ def test_same_docker_state_keeps_the_signature():
 def test_container_count_alone_is_not_a_change():
     """TC3: the count stays out of the signature on purpose."""
     assert watch.signature(_services(True, 3)) == watch.signature(_services(True, 7))
+
+
+# --- t1259: the probe list comes from the config ----------------------------------------
+
+DEFAULT = ["alarm", "loe", "host", "services", "auth"]
+
+
+def test_probe_list_defaults_when_nothing_is_configured():
+    """TC1: an untouched install watches exactly what it always watched."""
+    assert watch.probe_list([], None) == DEFAULT
+
+
+def test_probe_list_takes_the_configured_names():
+    """TC2: muting the trip-irrelevant sources is a config override, not a code edit."""
+    got = watch.probe_list([], ["host", "services", "auth"])
+    assert got == ["host", "services", "auth"]
+    assert "alarm" not in got and "loe" not in got
+
+
+def test_argv_wins_over_the_config():
+    """TC3: a manual run stays debuggable."""
+    assert watch.probe_list(["loe"], ["host"]) == ["loe"]
+
+
+def test_a_broken_configured_list_falls_back_to_the_default():
+    """TC4: an empty or non-list value must not produce an empty run — run.sh returning
+    nothing reads as "run.sh died" and is reported as a failure."""
+    for bad in ([], "alarm", {}, None, ["", "  "]):
+        assert watch.probe_list([], bad) == DEFAULT

@@ -349,7 +349,10 @@ indexed into `memory/sessions.db` (project `факти`), so search finds them.
 ## Schedulers (systemd --user)
 
 - `noos-watch.timer` — every 15 min, `status/watch.py`: reports only changes and
-  problems. Its default probes include `auth` (`status/probes/auth.py`, t1187): when the
+  problems. **Which probes it checks is `watch.probes`** in the config (t1259) — a trip or any
+  other reason to mute a source is an override in `config.local.json`, never a code or unit
+  edit; command-line names win over it, and an empty or malformed list falls back to the
+  default. Its default probes include `auth` (`status/probes/auth.py`, t1187): when the
   latest event in the `claude` tmux pane is `Login expired` / `OAuth session expired`, it
   alerts through `notify.sh` with the fix (`tmux attach -t claude` → `/login`), once and then
   every three hours while it lasts. `memory/handoff.py` refuses such an error as a note.

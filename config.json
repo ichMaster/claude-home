@@ -189,6 +189,14 @@
     }
   },
   "watch": {
+    "_": "The watcher (status/watch.py, noos-watch.timer). `probes` is the list it checks; an override in config.local.json mutes a source without touching code (t1259) — an empty or malformed list falls back to this default.",
+    "probes": [
+      "alarm",
+      "loe",
+      "host",
+      "services",
+      "auth"
+    ],
     "remind_after_sec": 10800,
     "probe_timeout_sec": 300,
     "notify_timeout_sec": 180
