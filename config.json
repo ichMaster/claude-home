@@ -145,6 +145,27 @@
     }
   },
   "digest": {
+    "_": "The twice-daily digest (status/digest-headless.sh). `probes` is what it collects and `sections` is what it writes, both rendered into the prompt by status/tools/digest_prompt.py — an override in config.local.json mutes a source without editing the prompt (t1260); an empty or malformed list falls back to these defaults.",
+    "probes": [
+      "loe",
+      "alarm",
+      "weather",
+      "host",
+      "services",
+      "tasks",
+      "cal"
+    ],
+    "sections": [
+      "Світло",
+      "Тривоги",
+      "Погода",
+      "Сервер",
+      "Пошта",
+      "Календар",
+      "Задачі",
+      "Соцмережі",
+      "Новини"
+    ],
     "morning_until_hour": 14,
     "items_per_topic": 2,
     "items_total": 4,

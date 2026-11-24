@@ -358,7 +358,10 @@ indexed into `memory/sessions.db` (project `факти`), so search finds them.
   every three hours while it lasts. `memory/handoff.py` refuses such an error as a note.
 - `noos-digest.timer` — 08:03 and 20:03, `status/digest-headless.sh`: a separate
   headless session (`claude -p`) collects candidates, picks the news itself and sends
-  the digest as text and voice. Candidates come from all eight topics; selection is two
+  the digest as text and voice. **What it collects and which sections it writes are
+  `digest.probes` and `digest.sections`** (t1260), rendered into the prompt by
+  `status/tools/digest_prompt.py` — muting a source is an override in `config.local.json`,
+  not an edit of a committed prompt; a malformed list falls back to the default. Candidates come from all eight topics; selection is two
   steps: at most 2 items per topic, then rank everything selected and keep exactly 4.
   The `candidates.py --random N` flag remains as an option for manual runs.
   Candidates pass through `status/tools/news_seen.py --filter`, which drops anything

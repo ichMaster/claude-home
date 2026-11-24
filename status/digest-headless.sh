@@ -27,7 +27,11 @@ fi
 # no bare python (-c would be arbitrary code again). No cat/head/tail — they reach the
 # .env files — and no Write/Edit: acceptEdits reopened the same injection one step
 # removed, through a file a trusted session later obeys (t1207).
-exec claude -p "$(cat status/digest-prompt.md | sed "s/{{ЧАСТИНА}}/$part/")" \
+# The prompt is rendered by status/tools/digest_prompt.py: the part of the day plus the
+# probe and section lists from the config, so a source is muted in config.local.json rather
+# than by editing a committed prompt (t1260).
+prompt=$(.venv-voice/bin/python status/tools/digest_prompt.py "$part") || exit 1
+exec claude -p "$prompt" \
   --settings "$HOME/claude-home/status/digest-settings.json" \
   --allowedTools "Bash(./status/run.sh:*)" "Bash(./notify.sh:*)" \
                  "Bash(.venv-voice/bin/python status/candidates.py:*)" \
