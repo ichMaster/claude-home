@@ -8,6 +8,15 @@ mkdir -p status/cache
 out=(); now=$(date +%s)
 
 for id in "$@"; do
+  # t1261: the id becomes two file paths below, and headless sessions may call this
+  # script with injected arguments — a `/` would escape status/cache and status/probes,
+  # and a `"` or `\` would corrupt the fallback JSON and blank the whole run's output.
+  # The rejected id is deliberately not echoed into the warn object.
+  case "$id" in
+    *[/\\\"]*|*[[:space:]]*|'')
+      out+=('{"id":"invalid","ok":false,"severity":"warn","text":"Некоректна назва пробника — відхилено","ttl":60}')
+      continue ;;
+  esac
   cache="status/cache/${id//:/-}.json"
   if [ -f "$cache" ]; then
     age=$(( now - $(stat -c %Y "$cache") ))
