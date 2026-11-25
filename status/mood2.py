@@ -860,6 +860,13 @@ def run(day: date, dry_run: bool = False, note=lambda *a: None) -> dict:
         if stage == "read":
             items = json_answer(call(stage, fill(
                 stage, ДАТА=day.isoformat(), ЕТАЛОН=reference)))
+            if isinstance(items, dict):
+                # The array arrives wrapped in an object on occasion — the same flake
+                # wide_entries() already tolerates — but only an object holding exactly
+                # one list is unambiguous; anything else goes to the shape gate (t1262).
+                wrapped = [v for v in items.values() if isinstance(v, list)]
+                if len(wrapped) == 1:
+                    items = wrapped[0]
             problems = check_items(items, reference)
             if problems:
                 raise Unfaithful("розбір не збігається з еталоном: " + "; ".join(problems))

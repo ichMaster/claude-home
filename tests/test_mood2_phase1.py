@@ -1076,3 +1076,41 @@ def test_a_failed_pick_stage_does_not_cost_the_reading(monkeypatch, tmp_path, mo
     out = mood2.run(DAY, note=notes.append)
     assert "day" in out, "the reading must still be written"
     assert any("стадія вибору не вдалася" in n for n in notes), notes
+
+
+# --- t1262: an object-wrapped read answer is the array inside it, not a lost morning --------
+
+@pytest.mark.parametrize("key", ["items", "позиції"])
+def test_a_wrapped_read_answer_still_reads(monkeypatch, tmp_path, key):
+    """t1262 TC1/TC2: the read stage gets the tolerance the wide stage already has — a
+    model that wraps the array in an object ({"items": [...]}, any key) must not cost
+    the whole morning."""
+    def fake_call(stage, prompt):
+        if stage == "read":
+            return json.dumps({key: ITEMS}, ensure_ascii=False)
+        if stage == "pick":
+            return json.dumps({"ids": ["p1", "p3", "p6"], "frame": "p1"},
+                              ensure_ascii=False)
+        return READING
+
+    monkeypatch.setattr(mood2, "reference_text", lambda day: SOURCE)
+    monkeypatch.setattr(mood2, "call", fake_call)
+    monkeypatch.setattr(mood2, "state_path", lambda key: tmp_path / f"astro2-{key}")
+    out = mood2.run(DAY)
+    assert "day" in out, "the reading must still be written"
+
+
+@pytest.mark.parametrize("answer", [{"a": 1}, {"a": [], "b": []}])
+def test_a_listless_object_still_fails_the_read(monkeypatch, tmp_path, answer):
+    """t1262 TC3: no single list inside the object means nothing to unwrap — the shape
+    gate must refuse it exactly as before, not invent items."""
+    def fake_call(stage, prompt):
+        if stage == "read":
+            return json.dumps(answer, ensure_ascii=False)
+        pytest.fail("після хибного розбору стадій бути не може")
+
+    monkeypatch.setattr(mood2, "reference_text", lambda day: SOURCE)
+    monkeypatch.setattr(mood2, "call", fake_call)
+    monkeypatch.setattr(mood2, "state_path", lambda key: tmp_path / f"astro2-{key}")
+    with pytest.raises(mood2.Unfaithful):
+        mood2.run(DAY)
