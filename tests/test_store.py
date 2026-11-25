@@ -513,3 +513,25 @@ def test_plain_dotted_date_still_parses_after_an_ordinary_word():
     assert due is not None and (due.month, due.day) == (12, 20)
     due, _ = store.parse_due("кіно 20.12")
     assert due is not None and (due.month, due.day) == (12, 20)
+
+
+# --- t1263: the same clock time after «в»/«у» (t1258 covered only «о/об») -------------------
+
+def test_clock_time_after_v_is_not_a_date():
+    """t1263 TC1: «в 9.05» is five past nine, not the ninth of May next year."""
+    due, title = store.parse_due("нарада в 9.05")
+    assert due is None
+    assert title == "нарада в 9.05"
+
+
+def test_clock_time_after_u_is_not_a_date():
+    """t1263 TC2: «у 9.05» is the vowel-flanked variant of the same preposition."""
+    due, title = store.parse_due("у 9.05 планірка")
+    assert due is None
+    assert title == "у 9.05 планірка"
+
+
+def test_word_ending_in_v_before_a_date_still_parses():
+    """t1263 TC3: the guard is word-bounded — «шефів 20.12» is a dated task, not a time."""
+    due, _ = store.parse_due("звіт для шефів 20.12")
+    assert due is not None and (due.month, due.day) == (12, 20)

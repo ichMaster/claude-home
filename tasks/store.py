@@ -132,8 +132,10 @@ def parse_due(text):
         # way to date a task («зустріч 20.12»).
         # and a pair after the time preposition «о/об» is a clock time («о 9.05»), which
         # otherwise lands as a confident date next year with the time cut from the title;
-        # word-bounded, so «кіно 20.12» stays a dated task (t1258)
-        if re.search(r"(?:[a-z][\w.-]*|верс\w*|реліз\w*|пітон\w*|пайтон\w*|\bоб?)\s*$",
+        # word-bounded, so «кіно 20.12» stays a dated task (t1258). «в/у» are the same
+        # phrasing in transcribed voice («нарада в 9.05»), while «на» is left alone:
+        # «перенеси на 9.05» can legitimately mean the ninth of May (t1263)
+        if re.search(r"(?:[a-z][\w.-]*|верс\w*|реліз\w*|пітон\w*|пайтон\w*|\bоб?|\b[ву])\s*$",
                      low[:m.start()]):
             continue
         # stems with \w*, not bare abbreviations: «тис\b» missed «тисяч», and the time
