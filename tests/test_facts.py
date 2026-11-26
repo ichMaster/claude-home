@@ -150,3 +150,42 @@ def test_set_pin_still_accepts_the_valid_levels(tmp_path):
     f.write_text(FACT, encoding="utf-8")
     memory_screen._facts_module().set_pin(f, 0)
     assert "pin: 0" in f.read_text(encoding="utf-8")
+
+
+# --- t1264 — one malformed pin must not empty the whole store --------------------------
+
+def test_load_tolerates_a_non_numeric_pin(tmp_path, monkeypatch):
+    """t1264 TC1 — a hand-edited pin like '1  # critical' reads as 0, not ValueError."""
+    mod = memory_screen._facts_module()
+    (tmp_path / "good.md").write_text(
+        "---\npin: 2\ntags: \nadded: 2026-11-26\n---\nвласник любить каву\n",
+        encoding="utf-8")
+    (tmp_path / "bad.md").write_text(
+        "---\npin: 1  # critical\ntags: \nadded: 2026-11-26\n---\nщось\n",
+        encoding="utf-8")
+    monkeypatch.setattr(mod, "DIR", tmp_path)
+    facts = mod.load()
+    pins = {f["id"]: f["pin"] for f in facts}
+    assert pins == {"good": 2, "bad": 0}
+
+
+def test_load_tolerates_a_stray_note_without_separator(tmp_path, monkeypatch):
+    """t1264 TC2 — a plain note whose text contains 'pin: high' loads as pin 0."""
+    mod = memory_screen._facts_module()
+    (tmp_path / "note.md").write_text(
+        "просто нотатка\npin: high priority\nбез роздільника\n", encoding="utf-8")
+    monkeypatch.setattr(mod, "DIR", tmp_path)
+    facts = mod.load()
+    assert len(facts) == 1 and facts[0]["pin"] == 0
+
+
+def test_prompt_survives_one_malformed_file(tmp_path, monkeypatch):
+    """t1264 TC3 — the system prompt block keeps the good pinned facts."""
+    mod = memory_screen._facts_module()
+    (tmp_path / "good.md").write_text(
+        "---\npin: 2\ntags: \nadded: 2026-11-26\n---\nвласник любить каву\n",
+        encoding="utf-8")
+    (tmp_path / "bad.md").write_text(
+        "---\npin: напевно\n---\nщось\n", encoding="utf-8")
+    monkeypatch.setattr(mod, "DIR", tmp_path)
+    assert "власник любить каву" in mod.prompt()

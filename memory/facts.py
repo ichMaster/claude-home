@@ -31,6 +31,15 @@ def slug(text):
     return re.sub(r"\s+", "-", s.strip()) or "fact"
 
 
+def _pin(value, fname):
+    """A malformed pin reads as 0: one bad file must not empty the store (t1264)."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        print(f"факт {fname}: нечислове pin «{value}» — читаю як 0", file=sys.stderr)
+        return 0
+
+
 def load():
     out = []
     for f in sorted(DIR.glob("*.md")):
@@ -41,7 +50,7 @@ def load():
             if ":" in line:
                 k, v = line.split(":", 1)
                 head[k.strip()] = v.strip()
-        out.append({"file": f, "id": f.stem, "pin": int(head.get("pin", 0)),
+        out.append({"file": f, "id": f.stem, "pin": _pin(head.get("pin", 0), f.name),
                     "tags": head.get("tags", ""), "added": head.get("added", ""),
                     "text": body.strip()})
     return out
