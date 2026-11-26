@@ -53,8 +53,11 @@ def unfold(text):
     return re.sub(r"\r?\n[ \t]", "", text)
 
 
-def parse_dt(value, params):
-    """DTSTART/DTEND -> (datetime in the local zone, whether it is all-day)."""
+def _parse_aware(value, params):
+    """DTSTART/DTEND -> (aware datetime in ITS OWN zone, all-day?). The recurrence
+    expansion needs the source zone: dateutil holds dtstart's wall clock constant in its
+    tzinfo, so a 09:00 New York weekly expanded from a Kyiv-converted dtstart drifts an
+    hour for the weeks the two DST calendars disagree (t1270)."""
     # the token, not the substring: VALUE=DATE-TIME is a timed event spelled out loud, and
     # reading it as all-day made strptime raise and took the whole calendar down (t1180)
     if re.search(r"VALUE=DATE(?!-)", params) or re.fullmatch(r"\d{8}", value):
@@ -71,7 +74,13 @@ def parse_dt(value, params):
         dt = datetime.strptime(value, "%Y%m%dT%H%M%SZ").replace(tzinfo=ZoneInfo("UTC"))
     else:
         dt = datetime.strptime(value, "%Y%m%dT%H%M%S").replace(tzinfo=tzid or TZ)
-    return dt.astimezone(TZ), False
+    return dt, False
+
+
+def parse_dt(value, params):
+    """DTSTART/DTEND -> (datetime in the local zone, whether it is all-day)."""
+    dt, allday = _parse_aware(value, params)
+    return dt.astimezone(TZ), allday
 
 
 def until_utc(rule):
@@ -146,8 +155,11 @@ def events(ics, lo, hi):
                 for exp, exv in fields.get("EXDATE") or []:
                     for part in exv.split(","):
                         excl.add(parse_dt(part.strip(), exp)[0])
-                for occ in rrulestr(until_utc(rule), dtstart=start).between(
+                # expand in the source zone, then convert each occurrence (t1270)
+                src_start, _ = _parse_aware(sv, sp)
+                for occ in rrulestr(until_utc(rule), dtstart=src_start).between(
                         lo - dur, hi, inc=True):
+                    occ = occ.astimezone(TZ)
                     if occ not in excl and (uid, occ) not in moved:
                         starts.append(occ)
             except Exception:

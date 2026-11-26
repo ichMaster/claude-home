@@ -148,3 +148,36 @@ def test_a_comma_separated_exdate_still_works():
                       "RRULE:FREQ=WEEKLY\n"
                       "EXDATE;TZID=Europe/Kyiv:20261126T100000,20261203T100000")
     assert cal.events(ics, *window(26)) == []
+
+
+# --- t1270: a foreign-TZID recurrence is expanded in its own zone, not Kyiv wall time -----
+
+NY_ICS = """BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:ny1@test
+DTSTART;TZID=America/New_York:20260902T090000
+DTEND;TZID=America/New_York:20260902T100000
+RRULE:FREQ=WEEKLY
+SUMMARY:Дзвінок
+END:VEVENT
+END:VCALENDAR
+"""
+
+
+def test_ny_weekly_lands_at_the_true_kyiv_time_in_the_mismatch_week():
+    """t1270 TC1 — 2026-10-28: the EU has switched (Oct 25), the US has not (Nov 1),
+    so 09:00 New York is 15:00 Kyiv — not the 16:00 the Kyiv-wall expansion gave."""
+    lo = datetime(2026, 10, 28, 0, 0, tzinfo=TZ)
+    hi = datetime(2026, 10, 28, 23, 59, tzinfo=TZ)
+    evs = cal.events(NY_ICS, lo, hi)
+    assert len(evs) == 1
+    assert evs[0]["start"].astimezone(TZ).strftime("%H:%M") == "15:00"
+
+
+def test_ny_weekly_is_unchanged_outside_the_mismatch():
+    """t1270 TC2 — 2026-11-11: both zones on winter time, 09:00 NY = 16:00 Kyiv."""
+    lo = datetime(2026, 11, 11, 0, 0, tzinfo=TZ)
+    hi = datetime(2026, 11, 11, 23, 59, tzinfo=TZ)
+    evs = cal.events(NY_ICS, lo, hi)
+    assert len(evs) == 1
+    assert evs[0]["start"].astimezone(TZ).strftime("%H:%M") == "16:00"
