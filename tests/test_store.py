@@ -535,3 +535,41 @@ def test_word_ending_in_v_before_a_date_still_parses():
     """t1263 TC3: the guard is word-bounded — «шефів 20.12» is a dated task, not a time."""
     due, _ = store.parse_due("звіт для шефів 20.12")
     assert due is not None and (due.month, due.day) == (12, 20)
+
+
+# --- t1265 — a torn tail must not swallow the next appended event -----------------------
+
+def test_append_after_torn_tail_keeps_the_new_event(tmp_path, monkeypatch):
+    """t1265 TC1 — a log ending mid-line gets a newline before the next record."""
+    log = tmp_path / "tasks.jsonl"
+    log.write_text(
+        json.dumps({"op": "add", "id": "t001", "title": "тест",
+                    "ts": "2026-11-26T05:00:00+02:00"}, ensure_ascii=False)
+        + "\n" + '{"op":"done","id":"t0', encoding="utf-8")
+    monkeypatch.setattr(store, "LOG", log)
+    store.append({"op": "add", "id": "t002", "title": "нова"})
+    st = store.state()
+    assert "t002" in st, "the appended event merged into the torn tail and was lost"
+    assert "t001" in st
+
+
+def test_append_to_clean_log_adds_exactly_one_parseable_line(tmp_path, monkeypatch):
+    """t1265 TC2 — no spurious blank line on the normal path."""
+    log = tmp_path / "tasks.jsonl"
+    log.write_text(
+        json.dumps({"op": "add", "id": "t001", "title": "тест",
+                    "ts": "2026-11-26T05:00:00+02:00"}, ensure_ascii=False) + "\n",
+        encoding="utf-8")
+    monkeypatch.setattr(store, "LOG", log)
+    store.append({"op": "add", "id": "t002", "title": "нова"})
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2
+    assert all(json.loads(l) for l in lines)
+
+
+def test_append_to_missing_log_still_works(tmp_path, monkeypatch):
+    """t1265 TC3 — first-ever append creates the file."""
+    log = tmp_path / "tasks.jsonl"
+    monkeypatch.setattr(store, "LOG", log)
+    store.append({"op": "add", "id": "t001", "title": "перша"})
+    assert "t001" in store.state()

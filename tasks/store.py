@@ -192,8 +192,16 @@ def writer_lock():
 def append(rec):
     LOG.parent.mkdir(parents=True, exist_ok=True)
     rec["ts"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    # A crash mid-append leaves a tail with no newline; writing onto it would
+    # merge two events into one unparseable line that replay skips (t1265).
+    prefix = ""
+    if LOG.exists() and LOG.stat().st_size:
+        with LOG.open("rb") as f:
+            f.seek(-1, 2)
+            if f.read(1) != b"\n":
+                prefix = "\n"
     with LOG.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        f.write(prefix + json.dumps(rec, ensure_ascii=False) + "\n")
 
 
 def state():
