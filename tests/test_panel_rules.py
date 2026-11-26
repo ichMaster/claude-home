@@ -558,3 +558,35 @@ def test_an_ordinary_scalar_key_is_still_editable():
     """t1248 TC2: the new prefixes must not over-match ordinary settings."""
     assert rules_screen._edit_refusal("digest.news_memory_days") == ""
     assert rules_screen._edit_refusal("probes.youtube.per_run") == ""
+
+
+# --- t1267: path-valued keys are write/read destinations — not editable from a page ------
+
+def test_path_valued_keys_are_not_editable():
+    """t1267 TC1: a key whose value names a file the system writes to or reads from
+    cannot be retargeted from the form (usage.api_cache was, and voice_api.py write_texts
+    to wherever it points)."""
+    flat = rules_screen.flatten(rules_screen._default_config())
+    for key in ("usage.api_cache", "astro.state", "astro2.state", "astro2.wide_cache",
+                "tasks.store", "sent.log", "memory.db", "memory.facts_dir"):
+        assert rules_screen.editable(key, flat[key], rules_screen.masked_keys()) is False, key
+
+
+def test_set_setting_refuses_a_path_key_as_a_terminal_act(tmp_path, monkeypatch):
+    """t1267 TC2: the POST path refuses before anything is written."""
+    local = tmp_path / "config.local.json"
+    monkeypatch.setattr(rules_screen, "LOCAL", local)
+    written, said = rules_screen.set_setting("usage.api_cache", "tasks/tasks.jsonl")
+    assert written is False
+    assert "термінала" in said
+    assert not local.exists() or "api_cache" not in local.read_text(encoding="utf-8")
+
+
+def test_slash_bearing_non_paths_stay_editable():
+    """t1267 TC3: a timezone or a model name is not a file path."""
+    masked = rules_screen.masked_keys()
+    assert rules_screen.editable("astro.tz", "Europe/Kyiv", masked) is True
+    assert rules_screen.editable(
+        "memory.model",
+        "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", masked) is True
+    assert rules_screen.editable("digest.news_memory_days", 14, masked) is True

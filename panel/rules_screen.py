@@ -137,12 +137,34 @@ def _local_config() -> dict:
     return got
 
 
+_PATH_SUFFIXES = (".json", ".jsonl", ".md", ".log", ".db", ".env", ".txt", ".csv")
+
+
+def _is_pathlike(value) -> bool:
+    """A string value that names a file or directory. Retargeting a read-source points
+    secrets somewhere else (t1248); retargeting a write-destination points a plain
+    write_text at any file in reach — usage.api_cache did (t1267). Both are terminal
+    acts, and enumerating such keys by hand goes stale, so the value itself is judged:
+    a timezone or a model name carries a slash but is neither a suffixed file nor a
+    path that exists under the repo."""
+    if not isinstance(value, str) or value.startswith(("http://", "https://")):
+        return False
+    if value.startswith(("~", "/", "./")):
+        return True
+    if "/" not in value:
+        return False
+    return value.endswith(_PATH_SUFFIXES) or (ROOT / value).exists()
+
+
 def editable(key: str, value, masked: list[str]) -> bool:
-    """A setting is editable when it is a scalar, not masked, and not a permission."""
+    """A setting is editable when it is a scalar, not masked, not a permission, and not
+    a file path (t1267)."""
     if not key or key.startswith("_") or key.endswith("_"):
         return False
     if is_masked(key, masked) or any(key == p or key.startswith(p + ".")
                                      for p in NO_EDIT_PREFIXES):
+        return False
+    if _is_pathlike(value):
         return False
     return isinstance(value, (str, int, float, bool)) and not isinstance(value, type(None))
 
@@ -192,6 +214,9 @@ def set_setting(key: str, raw: str) -> tuple[bool, str]:
     if key not in flat_default and key not in flat_local:
         return False, f"Такого ключа немає: «{key[:60]}». Форма не вигадує налаштувань."
     current = flat_local.get(key, flat_default.get(key))
+    if _is_pathlike(current):
+        return False, ("Це шлях до файлу — перенацілюється лише з термінала "
+                       "(config.json / config.local.json).")
     if not editable(key, current, masked_keys()):
         return False, "Списки й блоки тут не редагуються."
     ok, value = _parse_like(raw, current)
