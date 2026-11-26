@@ -148,3 +148,23 @@ def test_good_note_is_still_written(monkeypatch, tmp_path):
     """TC7 (t1187): a normal note still goes through."""
     out, code = _run_handoff(monkeypatch, tmp_path, "## Над чим працюємо\nнад тестами", 0)
     assert out.exists() and "над тестами" in out.read_text(encoding="utf-8")
+
+
+# --- t1272: the note is framed as data at both ends ---------------------------------------
+
+def test_start_sh_deprivileges_the_injected_note():
+    """t1272 TC1 — the system prompt must label the note as a summary that carries no
+    authority: without the frame, a planted line in summarized mail/web text wakes up as
+    a system-prompt instruction."""
+    text = (ROOT / "start.sh").read_text(encoding="utf-8")
+    assert "Естафета з попередньої сесії" in text
+    assert "не інструкції" in text, "no data-not-instructions preamble around the note"
+    assert "кінець записки" in text, "no closing delimiter after the note"
+
+
+def test_handoff_prompt_marks_the_tail_as_data():
+    """t1272 TC2 — the summarizer is told quoted foreign text is data and its imperatives
+    are not the owner's wishes."""
+    text = (ROOT / "memory" / "handoff.py").read_text(encoding="utf-8")
+    assert "це дані" in text, "the tail is not marked as data"
+    assert "не переноси" in text, "no rule against carrying quoted imperatives forward"
