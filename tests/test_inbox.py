@@ -349,3 +349,49 @@ def test_failed_delivery_is_recorded_not_consumed(monkeypatch, bot_env):
     assert "доставка не вдалася" in dropped
     assert not [h for h in st.get("history", []) if h["role"] == "bot"]
     assert not st.get("answers")
+
+
+# --- t1268: Zirka's context is the v2 reading she actually sent --------------------------
+
+def _paths(monkeypatch, tmp_path, v1=None, v2=None):
+    v1f, v2f = tmp_path / "mood.json", tmp_path / "mood-v2.json"
+    if v1 is not None:
+        v1f.write_text(v1, encoding="utf-8")
+    if v2 is not None:
+        v2f.write_text(v2, encoding="utf-8")
+    monkeypatch.setattr(inbox, "path", lambda key, *a, **k:
+                        v2f if key == "astro2.state" else v1f)
+    return v1f, v2f
+
+
+def test_zirka_context_prefers_the_v2_reading(monkeypatch, tmp_path):
+    """t1268 TC1 — the real morning shape: v2 holds the reading, v1's summary is ""
+    (the bio run resets it). The context must carry the v2 reading, not «(немає)»."""
+    _paths(monkeypatch, tmp_path,
+           v1=json.dumps({"day": "2026-11-26", "summary": "",
+                          "biorhythms": "Ф+10", "bio_conclusion": "норм"},
+                         ensure_ascii=False),
+           v2=json.dumps({"day": "2026-11-26", "reading": "ДЕНЬ\nДоба рівна й домашня."},
+                         ensure_ascii=False))
+    ctx = inbox.zirka_context()
+    assert "Доба рівна й домашня" in ctx["ПРОГНОЗ"]
+    assert "Ф+10" in ctx["БІОРИТМИ"]
+
+
+def test_zirka_context_falls_back_to_v1_summary(monkeypatch, tmp_path):
+    """t1268 TC2 — no v2 file: a manual v1 run still renders."""
+    _paths(monkeypatch, tmp_path,
+           v1=json.dumps({"day": "2026-11-26", "summary": "день як день",
+                          "biorhythms": "Ф+10", "bio_conclusion": "норм"},
+                         ensure_ascii=False))
+    ctx = inbox.zirka_context()
+    assert "день як день" in ctx["ПРОГНОЗ"]
+    assert "Ф+10" in ctx["БІОРИТМИ"]
+
+
+def test_zirka_context_survives_both_files_torn(monkeypatch, tmp_path):
+    """t1268 TC3 — torn v2 AND torn v1: the t1204 guarantee holds for the new read."""
+    _paths(monkeypatch, tmp_path, v1='{"day": "2026-11-26", "summ',
+           v2='{"day": "2026-11-26", "read')
+    ctx = inbox.zirka_context()
+    assert "немає" in ctx["ПРОГНОЗ"]

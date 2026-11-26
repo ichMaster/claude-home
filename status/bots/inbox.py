@@ -253,15 +253,30 @@ def read_document(token: str, doc: dict) -> str:
 
 
 def zirka_context() -> dict[str, str]:
-    f = Path(str(path("astro.state", "status/state/mood.json")))
+    # The reading Zirka actually sends is v2 since 2026-11-12 (noos-mood2.timer), and the
+    # 08:20 bio run resets v1's summary to "" daily — reading only v1 here made her deny
+    # her own morning reading every day (t1268). v1's summary stays as the fallback for a
+    # manual run; the biorhythms live in v1 either way.
+    forecast = ""
+    v2 = Path(str(path("astro2.state", "status/state/astro2/mood-v2.json")))
     # A torn file (kill mid-write) must read as "no reading yet", not raise: the error was
     # swallowed after the offset commit, so every message to Zirka was consumed with no
     # reply until the next mood run (t1204). bruno_context below guards its reads the same way.
     try:
+        d2 = json.loads(v2.read_text(encoding="utf-8"))
+        if d2.get("reading"):
+            forecast = f"({d2.get('day', '')})\n{d2['reading']}"
+    except (OSError, json.JSONDecodeError):
+        pass
+    f = Path(str(path("astro.state", "status/state/mood.json")))
+    try:
         d = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return {"ПРОГНОЗ": "(сьогоднішнього читання немає)", "БІОРИТМИ": "(немає)"}
-    return {"ПРОГНОЗ": f"({d.get('day', '')})\n{d.get('summary', '') or '(немає)'}",
+        return {"ПРОГНОЗ": forecast or "(сьогоднішнього читання немає)",
+                "БІОРИТМИ": "(немає)"}
+    if not forecast:
+        forecast = f"({d.get('day', '')})\n{d.get('summary', '') or '(немає)'}"
+    return {"ПРОГНОЗ": forecast,
             "БІОРИТМИ": f"{d.get('biorhythms', '')}\n{d.get('bio_conclusion', '')}".strip()
                         or "(немає)"}
 
