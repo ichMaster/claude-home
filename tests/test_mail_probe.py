@@ -2,6 +2,7 @@
 per-run batch cap: the un-fetched remainder has to surface on the next run."""
 import importlib
 import sys
+import json
 from pathlib import Path
 
 import pytest
@@ -88,3 +89,75 @@ def test_valid_state_still_yields_its_uid(monkeypatch, tmp_path):
     monkeypatch.setattr(mail, "STATE", state)
     st, last = mail.load_state()
     assert last == 42 and st.get("last_uid") == 42
+
+
+# --- t1269: a UIDVALIDITY change resets the cursor instead of silencing the probe --------
+
+HDR = (b"From: Someone <someone@example.com>\r\n"
+       b"Subject: after the reset\r\nDate: Thu, 26 Nov 2026 05:00:00 +0200\r\n\r\n")
+
+
+class _ResetIMAP:
+    """A mailbox after a UID renumbering: UIDVALIDITY 222, three messages with low UIDs.
+    Per RFC 3501, 'UID 48214:*' still matches the highest-UID message."""
+    def __init__(self, host, port, **kw):
+        self.searches = []
+
+    def login(self, u, p): return "OK", [b""]
+    def select(self, box, readonly=False): return "OK", [b"3"]
+    def response(self, key):
+        return (key, [b"222"]) if key == "UIDVALIDITY" else (key, [None])
+    def logout(self): return "BYE", [b""]
+
+    def uid(self, cmd, *args):
+        if cmd == "search":
+            query = args[-1]
+            self.searches.append(query)
+            if query.startswith("UID "):
+                return "OK", [b"950"]            # only the mailbox max matches
+            return "OK", [b"948 949 950"]        # the SINCE path sees the real mail
+        if cmd == "fetch":
+            return "OK", [(b"948 (BODY[HEADER]", HDR)]
+        return "OK", [b""]
+
+
+def _run(monkeypatch, tmp_path, state_text, capsys):
+    state = tmp_path / "mail.json"
+    state.write_text(state_text)
+    fakes = []
+
+    def make(host, port, **kw):
+        fakes.append(_ResetIMAP(host, port, **kw))
+        return fakes[-1]
+
+    monkeypatch.setattr(mail.imaplib, "IMAP4_SSL", make)
+    monkeypatch.setattr(mail, "env", lambda: {"GMAIL_USER": "u", "GMAIL_APP_PASSWORD": "p"})
+    monkeypatch.setattr(mail, "STATE", state)
+    monkeypatch.setattr(mail, "RULES", tmp_path / "rules.json")
+    with pytest.raises(SystemExit):
+        mail.main()
+    return fakes[0], state, json.loads(capsys.readouterr().out)
+
+
+def test_uidvalidity_change_resets_the_cursor(monkeypatch, tmp_path, capsys):
+    """t1269 TC1 — a renumbered mailbox is a fresh epoch, not eternal silence."""
+    fake, state, said = _run(monkeypatch, tmp_path,
+                             '{"last_uid": 48213, "uidvalidity": 111}', capsys)
+    assert "нічого нового" not in said.get("text", ""), "the probe went silent forever"
+    saved = json.loads(state.read_text())
+    assert saved.get("uidvalidity") == 222
+    assert saved.get("last_uid") == 950
+
+
+def test_matching_uidvalidity_keeps_the_incremental_search(monkeypatch, tmp_path, capsys):
+    """t1269 TC2 — same epoch: the UID n:* path is untouched."""
+    fake, state, said = _run(monkeypatch, tmp_path,
+                             '{"last_uid": 900, "uidvalidity": 222}', capsys)
+    assert fake.searches and fake.searches[0] == "UID 901:*"
+
+
+def test_missing_stored_uidvalidity_does_not_reset(monkeypatch, tmp_path, capsys):
+    """t1269 TC3 — a pre-upgrade state must not dump the lookback backlog on deploy."""
+    fake, state, said = _run(monkeypatch, tmp_path, '{"last_uid": 48213}', capsys)
+    assert fake.searches and fake.searches[0].startswith("UID 48214"), \
+        "the cursor was reset without evidence of a new epoch"

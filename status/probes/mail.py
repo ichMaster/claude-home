@@ -103,6 +103,22 @@ def main():
         M.login(user, pw)
         M.select("INBOX", readonly=True)
 
+        # A UID only means anything within one UIDVALIDITY epoch (RFC 3501). After a
+        # Gmail re-index the UIDs restart low, "UID {n}:*" matches only the mailbox max,
+        # the > last_uid filter drops it, and the probe said «нічого нового» forever
+        # (t1269). A changed epoch resets the cursor; LOOKBACK_DAYS caps the backlog.
+        try:
+            v = M.response("UIDVALIDITY")[1]
+            validity = int(v[0]) if v and v[0] is not None else None
+        except (TypeError, ValueError, IndexError):
+            validity = None
+        try:
+            stored_validity = int(state.get("uidvalidity") or 0)
+        except (TypeError, ValueError):
+            stored_validity = 0
+        if validity and stored_validity and validity != stored_validity:
+            last_uid = 0
+
         if last_uid:
             typ, data = M.uid("search", None, f"UID {last_uid + 1}:*")
         else:
@@ -133,6 +149,7 @@ def main():
             STATE.parent.mkdir(parents=True, exist_ok=True)
             atomic_write_text(STATE, json.dumps(
                 {"last_uid": new_last,
+                 "uidvalidity": validity or stored_validity or None,
                  "checked": datetime.now().isoformat(timespec="seconds")},
                 ensure_ascii=False, indent=1))
 
