@@ -59,6 +59,16 @@ def load_sent():
         return {}
 
 
+def local_naive(raw):
+    """An event timestamp as naive local time: an offset is converted, never stripped
+    (a +00:00 start is a moment, not a wall clock), and 'Z' is mapped by hand because
+    fromisoformat learns it only in Python 3.11 (t1266)."""
+    dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    if dt.tzinfo:
+        dt = dt.astimezone().replace(tzinfo=None)
+    return dt
+
+
 def main():
     now = datetime.now()
     if asleep(now):
@@ -76,11 +86,9 @@ def main():
             if len(start_raw) <= 10:             # all-day mirror, nothing to nudge about
                 continue
             try:
-                start = datetime.fromisoformat(start_raw)
+                start = local_naive(start_raw)
             except ValueError:
                 continue
-            if start.tzinfo:
-                start = start.replace(tzinfo=None)
 
             lead_at = start - timedelta(minutes=LEAD)
             check_at = start + timedelta(minutes=CHECKIN)
@@ -88,7 +96,12 @@ def main():
 
             key_lead = nudge_key(e["event"], start_raw, "lead")
             if key_lead not in fresh and lead_at <= now < lead_at + timedelta(minutes=WINDOW):
-                tail = f" до {end[11:16]}" if len(end) > 10 else ""
+                tail = ""
+                if len(end) > 10:
+                    try:
+                        tail = f" до {local_naive(end):%H:%M}"
+                    except ValueError:
+                        tail = f" до {end[11:16]}"
                 if notify(f"⏰ За {LEAD} хв: {t['title']}\n{start:%H:%M}{tail}"):
                     fresh[key_lead] = now.isoformat(timespec="seconds")
 

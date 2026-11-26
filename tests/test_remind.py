@@ -98,3 +98,39 @@ def test_rebooked_block_nudges_again(monkeypatch, tmp_path):
     monkeypatch.setattr(remind, "notify", lambda text: sent.append(text) or True)
     remind.main()
     assert len(sent) == 1, "the moved block got no heads-up"
+
+
+# --- t1266: an aware start is converted to local time, not stripped of its offset --------
+
+def _run_capturing(monkeypatch, tmp_path, start_raw):
+    st = tmp_path / "reminders.json"
+    monkeypatch.setattr(remind, "STATE", st)
+    monkeypatch.setattr(remind, "asleep", lambda now: False)
+    monkeypatch.setattr(remind, "task_state", lambda: {
+        "t1": {"status": "open", "title": "тест",
+               "events": [{"event": "ev1", "start": start_raw, "end": ""}]}})
+    sent = []
+    monkeypatch.setattr(remind, "notify", lambda msg: sent.append(msg) or True)
+    remind.main()
+    return sent
+
+
+def test_utc_offset_start_nudges_at_the_local_time(monkeypatch, tmp_path):
+    """t1266 TC1 — a +00:00 start is a moment, not a wall clock: the lead nudge fires
+    when the LOCAL time is LEAD minutes before it, and the text shows local time."""
+    from datetime import timezone
+    local = (datetime.now() + timedelta(minutes=remind.LEAD)).replace(microsecond=0)
+    start_raw = local.astimezone().astimezone(timezone.utc).isoformat(timespec="seconds")
+    sent = _run_capturing(monkeypatch, tmp_path, start_raw)
+    assert sent, "the lead nudge did not fire for a UTC-form start in the window"
+    assert f"{local:%H:%M}" in sent[0]
+
+
+def test_z_suffix_start_is_not_silently_skipped(monkeypatch, tmp_path):
+    """t1266 TC2 — the 'Z' form must not fall into the ValueError-skip on Python 3.10."""
+    from datetime import timezone
+    local = (datetime.now() + timedelta(minutes=remind.LEAD)).replace(microsecond=0)
+    start_raw = (local.astimezone().astimezone(timezone.utc)
+                 .strftime("%Y-%m-%dT%H:%M:%SZ"))
+    sent = _run_capturing(monkeypatch, tmp_path, start_raw)
+    assert sent, "a Z-suffix start got no nudge at all"
