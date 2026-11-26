@@ -705,6 +705,12 @@ def handle_update(bot: str, token: str, owner: str, st: dict, upd: dict,
     st["history"].append({"role": "bot", "text": clip_entry(reply)})
     st.setdefault("answers", []).append(
         datetime.now().astimezone().isoformat(timespec="seconds"))
+    # Persisted the moment the reply is truly out: hand_over below costs minutes (another
+    # model call plus notify.sh), and a timeout SIGKILL in that window used to leave the
+    # old offset on disk — the delivered answer was re-fetched and re-sent two minutes
+    # later, with the cap charged twice (t1271). poll()'s per-update save stays as the
+    # backstop for the paths that return before this point.
+    save_state(bot, st)
     print(f"{bot} → {reply[:120]}")
     if request:
         print(f"{bot}: передаю в головний чат: {request}")

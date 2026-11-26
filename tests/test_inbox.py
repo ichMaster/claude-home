@@ -1,7 +1,9 @@
 """t1041 — a failure while processing one update must not abort poll() before save_state:
 the offset has to be committed so already-sent replies are never re-sent two minutes later."""
 import json
+import re
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -395,3 +397,36 @@ def test_zirka_context_survives_both_files_torn(monkeypatch, tmp_path):
            v2='{"day": "2026-11-26", "read')
     ctx = inbox.zirka_context()
     assert "немає" in ctx["ПРОГНОЗ"]
+
+
+# --- t1271: a delivered reply is persisted before hand_over, not after -------------------
+
+def test_state_is_saved_after_delivery_before_hand_over(monkeypatch, bot_env):
+    """t1271 TC1 — hand_over costs minutes (a model call plus notify.sh); a SIGKILL there
+    used to leave the old offset on disk, and the already-answered message was re-fetched
+    and re-answered two minutes later."""
+    monkeypatch.setattr(inbox, "answer",
+                        lambda *a, **k: "відповідь\nПЕРЕДАТИ: зміни розклад")
+    monkeypatch.setattr(inbox, "api",
+                        lambda *a, **k: {"ok": True,
+                                         "result": [upd(500, text="зроби щось")]})
+
+    def killed(*a, **k):
+        raise SystemExit("SIGKILL mid-hand_over")
+
+    monkeypatch.setattr(inbox, "hand_over", killed)
+    with pytest.raises(SystemExit):
+        inbox.poll("zirka")
+    saved = inbox.load_state("zirka")
+    assert saved.get("offset") == 501, "the delivered reply was not persisted — it replays"
+    assert any(h.get("role") == "bot" for h in saved.get("history", []))
+
+
+def test_bots_unit_budget_covers_one_worst_case_update():
+    """t1271 TC2 — one voice search can cost ~960s across its stage caps; a budget under
+    that kills a legitimate update mid-flight. Repo-side guard, same as t1256."""
+    unit = Path.home() / ".config" / "systemd" / "user" / "noos-bots.service"
+    if not unit.exists():
+        pytest.skip("no user units on this machine")
+    m = re.search(r"TimeoutStartSec=(\d+)", unit.read_text())
+    assert m and int(m.group(1)) >= 960, "noos-bots.service budget below one worst-case update"
