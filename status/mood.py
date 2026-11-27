@@ -861,9 +861,24 @@ def main() -> int:
         if args.dry_run:
             print(text)
             return 0
-        log_run(day, {"біоритми": bio["raw"]})
-        save_bio_state(day, bio, computed)
-        return 0 if send(text, note=note) else 2
+        # The same net as the model call above: an OSError from the log or the state write
+        # died as a raw traceback, and a failed send exited 2 with one stderr line — in both
+        # cases the chat stayed silent while the bio probe showed fresh state (t1274; the
+        # mood2 pattern, t1200).
+        try:
+            log_run(day, {"біоритми": bio["raw"]})
+            save_bio_state(day, bio, computed)
+            delivered = send(text, note=note)
+        except Exception as e:
+            report_failure("Біоритми порахувались, але ранок зірвався на записі чи "
+                           "надсиланні. Можна попросити надіслати їх вручну.")
+            print(f"збій після рахунку біоритмів: {e}", file=sys.stderr)
+            return 1
+        if not delivered:
+            report_failure("Біоритми порахувались, але повідомлення не доставилось. "
+                           "Можна попросити надіслати їх вручну.")
+            return 2
+        return 0
 
     natal = natal_text()
     note(f"1/3 вибір матеріалу: {len(facts)} фактів")

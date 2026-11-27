@@ -110,6 +110,55 @@ def test_bio_failure_propagates_under_dry_run(monkeypatch):
         mood.main()
 
 
+# --- t1274: the tail of the bio morning (log, save, send) gets the same net -------------
+
+_BIO = {"figures": "Ф+1", "conclusion": "ок", "raw": "Ф+1\nок"}
+
+
+def test_bio_undelivered_send_is_reported(monkeypatch):
+    """t1274 TC1: notify.sh failing on both legs made send() return False — exit 2 with one
+    stderr line, no chat report, while save_bio_state already marked the morning fresh."""
+    reported = []
+    _bio_argv(monkeypatch)
+    monkeypatch.setattr(mood, "write_biorhythms", lambda *a, **k: dict(_BIO))
+    monkeypatch.setattr(mood, "log_run", lambda *a, **k: None)
+    monkeypatch.setattr(mood, "save_bio_state", lambda *a, **k: None)
+    monkeypatch.setattr(mood, "send", lambda *a, **k: False)
+    monkeypatch.setattr(mood, "report_failure", lambda text: reported.append(text))
+    rc = mood.main()
+    assert rc != 0
+    assert reported and "іоритми" in reported[0]
+
+
+def test_bio_state_write_failure_is_reported_not_a_traceback(monkeypatch):
+    """t1274 TC2: an OSError from save_bio_state (disk full) died as a raw traceback —
+    the unit went red and the chat stayed silent."""
+    reported = []
+    _bio_argv(monkeypatch)
+    monkeypatch.setattr(mood, "write_biorhythms", lambda *a, **k: dict(_BIO))
+    monkeypatch.setattr(mood, "log_run", lambda *a, **k: None)
+    monkeypatch.setattr(mood, "save_bio_state",
+                        lambda *a, **k: (_ for _ in ()).throw(OSError("диск повний")))
+    monkeypatch.setattr(mood, "send", lambda *a, **k: True)
+    monkeypatch.setattr(mood, "report_failure", lambda text: reported.append(text))
+    rc = mood.main()
+    assert rc != 0
+    assert reported
+
+
+def test_bio_dry_run_touches_nothing(monkeypatch, capsys):
+    """t1274 TC3: --dry-run prints and exits 0 without log, state, or notify."""
+    _bio_argv(monkeypatch)
+    monkeypatch.setattr(sys, "argv",
+                        ["mood.py", "--only", "bio", "--day", "2026-11-19", "--dry-run"])
+    monkeypatch.setattr(mood, "write_biorhythms", lambda *a, **k: dict(_BIO))
+    for name in ("log_run", "save_bio_state", "send"):
+        monkeypatch.setattr(mood, name,
+                            lambda *a, **k: (_ for _ in ()).throw(AssertionError("called")))
+    assert mood.main() == 0
+    assert "Біоритми" in capsys.readouterr().out
+
+
 def test_report_failure_never_raises(monkeypatch):
     """t1211 TC3: a broken notify must not mask the real exit code."""
     def boom(*a, **k):
