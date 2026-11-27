@@ -264,7 +264,11 @@ def zirka_context() -> dict[str, str]:
     # reply until the next mood run (t1204). bruno_context below guards its reads the same way.
     try:
         d2 = json.loads(v2.read_text(encoding="utf-8"))
-        if d2.get("reading"):
+        # mood2 saves its state only on a successful run, so after a NoCalendar/Unfaithful
+        # morning the file still holds the previous covered day. The prompt presents this
+        # as «Сьогоднішній прогноз», so a stale reading must read as "немає" — answering
+        # from yesterday's text as today's is worse than admitting there is none (t1273).
+        if d2.get("reading") and d2.get("day") == datetime.now().date().isoformat():
             forecast = f"({d2.get('day', '')})\n{d2['reading']}"
     except (OSError, json.JSONDecodeError):
         pass

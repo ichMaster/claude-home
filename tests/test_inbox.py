@@ -3,6 +3,7 @@ the offset has to be committed so already-sent replies are never re-sent two min
 import json
 import re
 import subprocess
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -367,17 +368,45 @@ def _paths(monkeypatch, tmp_path, v1=None, v2=None):
 
 
 def test_zirka_context_prefers_the_v2_reading(monkeypatch, tmp_path):
-    """t1268 TC1 — the real morning shape: v2 holds the reading, v1's summary is ""
+    """t1268 TC1 — the real morning shape: v2 holds TODAY's reading, v1's summary is ""
     (the bio run resets it). The context must carry the v2 reading, not «(немає)»."""
+    today = date.today().isoformat()
     _paths(monkeypatch, tmp_path,
-           v1=json.dumps({"day": "2026-11-26", "summary": "",
+           v1=json.dumps({"day": today, "summary": "",
                           "biorhythms": "Ф+10", "bio_conclusion": "норм"},
                          ensure_ascii=False),
-           v2=json.dumps({"day": "2026-11-26", "reading": "ДЕНЬ\nДоба рівна й домашня."},
+           v2=json.dumps({"day": today, "reading": "ДЕНЬ\nДоба рівна й домашня."},
                          ensure_ascii=False))
     ctx = inbox.zirka_context()
     assert "Доба рівна й домашня" in ctx["ПРОГНОЗ"]
     assert "Ф+10" in ctx["БІОРИТМИ"]
+
+
+# --- t1273: a stale v2 reading is not today's ---------------------------------------------
+
+def test_zirka_context_does_not_serve_a_stale_v2_reading(monkeypatch, tmp_path):
+    """t1273 TC1 — mood2 failed this morning (NoCalendar/Unfaithful aborts before
+    save_state), so mood-v2.json still holds yesterday's reading. Zirka's prompt presents
+    {{ПРОГНОЗ}} as today's; serving the stale text answered questions about the morning
+    from the wrong day. It must read as «немає» instead."""
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    _paths(monkeypatch, tmp_path,
+           v1=json.dumps({"day": date.today().isoformat(), "summary": "",
+                          "biorhythms": "Ф+10", "bio_conclusion": "норм"},
+                         ensure_ascii=False),
+           v2=json.dumps({"day": yesterday, "reading": "ДЕНЬ\nВчорашня доба."},
+                         ensure_ascii=False))
+    ctx = inbox.zirka_context()
+    assert "Вчорашня доба" not in ctx["ПРОГНОЗ"]
+    assert "немає" in ctx["ПРОГНОЗ"]
+
+
+def test_zirka_context_treats_an_undated_v2_reading_as_stale(monkeypatch, tmp_path):
+    """t1273 TC3 — a v2 state with a reading but no day field cannot claim to be today's."""
+    _paths(monkeypatch, tmp_path,
+           v2=json.dumps({"reading": "ДЕНЬ\nБез дати."}, ensure_ascii=False))
+    ctx = inbox.zirka_context()
+    assert "Без дати" not in ctx["ПРОГНОЗ"]
 
 
 def test_zirka_context_falls_back_to_v1_summary(monkeypatch, tmp_path):
