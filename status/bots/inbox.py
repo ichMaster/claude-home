@@ -347,8 +347,16 @@ def zirka_kind(message: str) -> dict:
     """What arrived in the horoscope chat: another astrologer's reading to learn from, a
     remark about how the day really went, or ordinary talk. Misreading a reading as feedback
     would poison the calibration, so this is classified rather than guessed from length."""
+    # Classify on a bounded head: the prompt asks the model to echo the text back inside
+    # one JSON line, and a 96KB document (read_document's budget) does not fit the call's
+    # output cap or its 120s timeout — the answer broke or timed out, fell back to `chat`,
+    # and the reference was never parked (t1275). Genre markers and the owner's intro are
+    # at the top; park_reference guards against the truncated echo this produces.
+    excerpt = int(conf("telegram.inbox.intent_excerpt_chars", 4000))
+    head = message if len(message) <= excerpt else (
+        message[:excerpt] + "\n…(далі обрізано для класифікації)")
     prompt = (PROMPTS / "zirka_intent.md").read_text(encoding="utf-8").replace(
-        "{{ПОВІДОМЛЕННЯ}}", message)
+        "{{ПОВІДОМЛЕННЯ}}", head)
     # a failed classification falls back to chat, never to feedback: with the classifier
     # down (an expired login, an API 5xx) every message 25+ characters long — including a
     # forwarded reading — would be recorded as calibration data, which is exactly the
@@ -419,7 +427,16 @@ def park_reference(message: str, meta: dict) -> str:
     references were dropped on 2026-10-31 before they reached anything at all.
     """
     day = datetime.now().date() + timedelta(days=1 if meta.get("day") == "tomorrow" else 0)
-    text = (meta.get("clean") or message).strip()
+    # `clean` is the intent model's echo of the text minus the owner's intro — but the echo
+    # of a long reference arrives truncated (the classifier sees only a head excerpt, and
+    # the model's output cap cuts what does go through). An echo shorter than the original
+    # by more than a plausible intro is the original minus its TAIL, so the full text is
+    # parked instead — losing the intro strip is nothing, losing the reference was the
+    # original complaint (t1275).
+    clean = str(meta.get("clean") or "").strip()
+    original = message.strip()
+    intro_max = int(conf("telegram.inbox.clean_intro_max_chars", 400))
+    text = clean if clean and len(clean) >= len(original) - intro_max else original
     inbox_dir = HOME / "status" / "state" / "astro-reference-inbox"
     inbox_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")

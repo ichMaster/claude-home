@@ -58,6 +58,51 @@ def test_reference_for_tomorrow_is_filed_under_tomorrow(monkeypatch, tmp_path):
     assert parked[0].name.split("-", 2)[2][:10] > date.today().isoformat()
 
 
+# --- t1275: a large reference is never truncated by the intent echo ----------------------
+
+def test_truncated_clean_echo_parks_the_full_original(monkeypatch, tmp_path):
+    """t1275 TC1 — the intent model echoed back only part of a long reference in `clean`
+    (output cap); storing that echo silently lost the tail of the astrologer's text."""
+    monkeypatch.setattr(inbox, "HOME", tmp_path)
+    capture(monkeypatch)
+    message = "ось прогноз\n" + "\n".join(f"рядок {i}: Луна в Тельце, аспект {i}"
+                                          for i in range(400))
+    truncated = message[:500]
+    inbox.park_reference(message, {"day": "today", "period": "день", "clean": truncated})
+    parked = list((tmp_path / "status" / "state" / "astro-reference-inbox").glob("*.txt"))
+    body = parked[0].read_text(encoding="utf-8")
+    assert "рядок 399" in body, "the tail of the reference must survive"
+
+
+def test_plausible_intro_strip_is_still_honoured(monkeypatch, tmp_path):
+    """t1275 TC2 — `clean` that is the text minus a short owner intro is used as before."""
+    monkeypatch.setattr(inbox, "HOME", tmp_path)
+    capture(monkeypatch)
+    reading = "\n".join(f"рядок {i}: транзит {i}" for i in range(50))
+    message = "ось що пише мій астролог, подивись:\n" + reading
+    inbox.park_reference(message, {"day": "today", "period": "день", "clean": reading})
+    parked = list((tmp_path / "status" / "state" / "astro-reference-inbox").glob("*.txt"))
+    body = parked[0].read_text(encoding="utf-8")
+    assert "ось що пише" not in body, "the owner's intro is not part of the reference"
+    assert "рядок 49" in body
+
+
+def test_zirka_kind_classifies_on_a_bounded_excerpt(monkeypatch):
+    """t1275 TC3 — a 90KB document must not be echoed through one JSON line: the
+    classifier sees a bounded head, so the call fits its timeout and output cap."""
+    prompts = []
+
+    def fake_call(prompt, model, timeout):
+        prompts.append(prompt)
+        return '{"kind": "reference", "period": "день", "day": "today", "clean": ""}'
+    monkeypatch.setattr(inbox, "call_claude", fake_call)
+    message = "☽ календар\n" + ("Луна в Тельце, аспекти дня. " * 4000)
+    inbox.zirka_kind(message)
+    assert len(prompts) == 1
+    assert len(prompts[0]) < len(message), "the whole document went into the intent call"
+    assert len(prompts[0]) < 10000
+
+
 def test_feedback_still_recorded(monkeypatch, tmp_path):
     """His account of a day is exactly what she is for — unchanged."""
     monkeypatch.setattr(inbox, "HOME", tmp_path)

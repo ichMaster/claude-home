@@ -245,7 +245,9 @@
       "max_document_bytes": 262144,
       "max_document_prompt_bytes": 98304,
       "max_history_entry_bytes": 8192,
-      "feedback_min_chars": 25
+      "feedback_min_chars": 25,
+      "intent_excerpt_chars": 4000,
+      "clean_intro_max_chars": 400
     },
     "bots": {
       "_": "message kind → env suffix. notify.sh --bot <kind> sends through TELEGRAM_BOT_TOKEN_<SUFFIX> (and TELEGRAM_CHAT_ID_<SUFFIX> if set) from .env.telegram, falling back to the main bot when the token is missing. Several kinds may share one suffix: news and youtube both live in Bruno's channel, spoken in his voice. The suffix is the bot's own name (Zirka, Bruno), not the kind, so a token is easy to match to the bot it came from. These are one-way broadcast channels: nothing polls getUpdates for them, so a reply sent to one of them never reaches the session.",
