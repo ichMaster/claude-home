@@ -110,3 +110,47 @@ def test_feedback_still_recorded(monkeypatch, tmp_path):
     inbox.record_feedback("сьогодні було спокійніше, ніж ти казала, і зовсім без тертя")
     assert used(calls, "mood_feedback.py")
     assert any("zirka" in str(p) for c in calls for p in c), "the source has to say where it came from"
+
+
+# --- t1278: the 4001-4434 blind band — a truncated-head echo must never be parked --------
+
+def test_boundary_band_echo_parks_the_full_original(monkeypatch, tmp_path):
+    """t1278 TC1 — a 4242-char no-intro reference: the model echoes the 4000-char head plus
+    the truncation marker (~4034 chars), which passed the old len-400 arithmetic. The tail
+    was lost and the marker stored as the astrologer's text."""
+    monkeypatch.setattr(inbox, "HOME", tmp_path)
+    capture(monkeypatch)
+    line = "Луна в Тельце, аспект дня і його вплив на справи. "
+    message = (line * 85)[:4230] + " ХВІСТ-ЕТАЛОНУ"          # 4244 chars, no intro
+    echo = message[:4000] + "\n…(далі обрізано для класифікації)"
+    inbox.park_reference(message, {"day": "today", "period": "день", "clean": echo})
+    body = next((tmp_path / "status" / "state" / "astro-reference-inbox").glob("*.txt")
+                ).read_text(encoding="utf-8")
+    assert "ХВІСТ-ЕТАЛОНУ" in body, "the tail of the reference must survive"
+    assert "обрізано для класифікації" not in body, "the marker is not the astrologer's text"
+
+
+def test_marker_in_clean_is_never_stored(monkeypatch, tmp_path):
+    """t1278 TC2 — whatever the lengths say, a clean carrying the truncation marker is the
+    classifier's artefact, so the original is parked."""
+    monkeypatch.setattr(inbox, "HOME", tmp_path)
+    capture(monkeypatch)
+    message = "короткий еталон: Луна в Тельце"
+    echo = message + "\n…(далі обрізано для класифікації)"
+    inbox.park_reference(message, {"day": "today", "period": "день", "clean": echo})
+    body = next((tmp_path / "status" / "state" / "astro-reference-inbox").glob("*.txt")
+                ).read_text(encoding="utf-8")
+    assert body == message
+
+
+def test_clean_of_an_over_excerpt_original_is_rejected(monkeypatch, tmp_path):
+    """t1278 TC3 — the classifier saw only a head of a 5000-char message, so even a
+    length-plausible clean cannot be its complete echo."""
+    monkeypatch.setattr(inbox, "HOME", tmp_path)
+    capture(monkeypatch)
+    message = ("аспект і транзит, " * 300)[:5000] + "КІНЕЦЬ"
+    echo = message[:4700]                        # passes 5006-400 arithmetic, tail lost
+    inbox.park_reference(message, {"day": "today", "period": "день", "clean": echo})
+    body = next((tmp_path / "status" / "state" / "astro-reference-inbox").glob("*.txt")
+                ).read_text(encoding="utf-8")
+    assert "КІНЕЦЬ" in body

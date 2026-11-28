@@ -343,6 +343,11 @@ def intent(message: str, prev_scope: str = "") -> dict:
     return {"mode": "search", "scope": scope, "query": str(d["query"]).strip()}
 
 
+# appended to the head excerpt the classifier sees; a `clean` echo carrying it is the
+# classifier's own artefact, never the astrologer's words (t1278)
+TRUNC_MARK = "…(далі обрізано для класифікації)"
+
+
 def zirka_kind(message: str) -> dict:
     """What arrived in the horoscope chat: another astrologer's reading to learn from, a
     remark about how the day really went, or ordinary talk. Misreading a reading as feedback
@@ -354,7 +359,7 @@ def zirka_kind(message: str) -> dict:
     # at the top; park_reference guards against the truncated echo this produces.
     excerpt = int(conf("telegram.inbox.intent_excerpt_chars", 4000))
     head = message if len(message) <= excerpt else (
-        message[:excerpt] + "\n…(далі обрізано для класифікації)")
+        message[:excerpt] + "\n" + TRUNC_MARK)
     prompt = (PROMPTS / "zirka_intent.md").read_text(encoding="utf-8").replace(
         "{{ПОВІДОМЛЕННЯ}}", head)
     # a failed classification falls back to chat, never to feedback: with the classifier
@@ -436,7 +441,14 @@ def park_reference(message: str, meta: dict) -> str:
     clean = str(meta.get("clean") or "").strip()
     original = message.strip()
     intro_max = int(conf("telegram.inbox.clean_intro_max_chars", 400))
-    text = clean if clean and len(clean) >= len(original) - intro_max else original
+    excerpt = int(conf("telegram.inbox.intent_excerpt_chars", 4000))
+    # The length test alone had a blind band (t1278): an original of excerpt+1 to
+    # excerpt+intro_max chars is echoed back as the truncated head plus the marker, which
+    # passes the arithmetic — the tail is lost and the marker stored as reference text.
+    # A clean is trusted only when the classifier saw the WHOLE message and echoed no
+    # truncation marker of its own.
+    text = (clean if clean and TRUNC_MARK not in clean and len(original) <= excerpt
+            and len(clean) >= len(original) - intro_max else original)
     inbox_dir = HOME / "status" / "state" / "astro-reference-inbox"
     inbox_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
