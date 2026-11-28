@@ -18,7 +18,7 @@ rude to YouTube, so each run takes a rotating window of `probes.youtube.per_run`
 channels (the cursor lives in state) and fetches them in a small thread pool. Channels
 listed in `probes.youtube.priority` are polled on every run regardless of the window.
 """
-import json, re, sys, time, urllib.request
+import html, json, re, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -79,7 +79,9 @@ def entries(xml):
                 m = re.search(rf'<{name}[^>]*{attr}="([^"]+)"', block)
             else:
                 m = re.search(rf"<{name}>(.*?)</{name}>", block, re.S)
-            return m.group(1).strip() if m else ""
+            # Atom text is XML-escaped: a title with «&» arrives as «&amp;» and, stored
+            # raw, reaches the digest, the synthesizer and the search archive (t1276).
+            return html.unescape(m.group(1).strip()) if m else ""
         out_.append({"vid": tag("yt:videoId"), "title": tag("title"),
                      "link": tag("link", "href"), "published": tag("published"),
                      "author": tag("name")})

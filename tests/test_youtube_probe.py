@@ -105,3 +105,27 @@ def test_main_routes_channels_through_the_switch():
     import inspect
     src = inspect.getsource(yt.main)
     assert "active_channels" in src
+
+
+# t1276 — Atom feed text is XML-escaped; titles/authors must be unescaped before they are
+# stored in the archive, spoken by the synthesizer, or matched by Bruno's search.
+ENTRY_ESCAPED = """<entry>
+  <yt:videoId>abc123DEF45</yt:videoId>
+  <title>A &amp; B &#39;quoted&#39;</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=abc123DEF45"/>
+  <author><name>Space &amp; Rockets</name></author>
+  <published>2026-11-28T06:00:00+00:00</published>
+</entry>"""
+
+
+def test_entries_unescape_title_and_author():
+    e = yt.entries(ENTRY_ESCAPED)[0]
+    assert e["title"] == "A & B 'quoted'"
+    assert e["author"] == "Space & Rockets"
+
+
+def test_entries_plain_title_unchanged():
+    plain = ENTRY_ESCAPED.replace("A &amp; B &#39;quoted&#39;", "Просто назва")
+    e = yt.entries(plain)[0]
+    assert e["title"] == "Просто назва"
+    assert e["vid"] == "abc123DEF45"
