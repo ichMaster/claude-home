@@ -410,7 +410,13 @@ def recompute_forecast(day) -> str:
            "--setenv", f"HOME={os.environ.get('HOME', '')}",
            str(HOME / ".venv-voice" / "bin" / "python"), str(HOME / "status" / "mood2.py"),
            "--day", day.isoformat(), "--send"]
-    out = subprocess.run(cmd, capture_output=True, text=True, timeout=60, cwd=str(HOME))
+    # A hanging or missing systemd-run used to escape handle_update after the offset was
+    # committed: the message was consumed with no reply at all (t1279). The stage answers
+    # for its own failure instead.
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=60, cwd=str(HOME))
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return f"перерахунок не запустився: {e.__class__.__name__}"
     if out.returncode != 0:
         err = (out.stderr or "").strip()
         if "already exists" in err or "Unit" in err and "exists" in err:
@@ -460,17 +466,30 @@ def park_reference(message: str, meta: dict) -> str:
             f"на {day.isoformat()}" + (f", автор {author}" if author else "") + ".\n"
             f"Лежить у {f}. Вчитись на ньому — через цей чат: скажи, і я внесу "
             f"(astro_learn.py add --file).")
-    subprocess.run([str(HOME / "notify.sh"), "--no-voice", note],
-                   check=False, cwd=str(HOME), timeout=120)
+    # The reference is already on disk; a hanging notify.sh must not consume the owner's
+    # message (t1279), and the answer must not claim a handover that never happened.
+    try:
+        subprocess.run([str(HOME / "notify.sh"), "--no-voice", note],
+                       check=False, cwd=str(HOME), timeout=120)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        print(f"zirka: сповіщення про еталон не пройшло: {e.__class__.__name__}")
+        return (f"Еталон збережено ({len(text)} символів, на {day.isoformat()}), але "
+                "сповіщення в головний чат не пройшло — згадай про нього там, будь ласка.")
     return (f"Еталон збережено ({len(text)} символів, на {day.isoformat()}). "
             "Навчання й калібрування — через головний чат, не тут.")
 
 
 def run_search(scope: str, query: str) -> str:
     """Run the search here, not in the model: the answering call has no tools on purpose."""
-    out = subprocess.run([str(HOME / ".venv-voice" / "bin" / "python"),
-                          str(PROMPTS / "search.py"), scope, query],
-                         capture_output=True, text=True, timeout=120, cwd=str(HOME))
+    # search.py's per-socket timeouts do not bound its total run: one slow-dripping article
+    # server keeps it alive past the wall here, and the TimeoutExpired used to consume the
+    # message with no reply (t1279). A failed search is an answer, not an abort.
+    try:
+        out = subprocess.run([str(HOME / ".venv-voice" / "bin" / "python"),
+                              str(PROMPTS / "search.py"), scope, query],
+                             capture_output=True, text=True, timeout=120, cwd=str(HOME))
+    except (subprocess.TimeoutExpired, OSError):
+        return "(пошук не вдався: таймаут — джерело відповідає надто повільно)"
     if out.returncode != 0:
         return f"(пошук не вдався: {out.stderr.strip()[:200]})"
     try:
@@ -589,11 +608,15 @@ def record_feedback(text: str) -> None:
     answering call has no tools on purpose."""
     if len(text) < int(conf("telegram.inbox.feedback_min_chars", 25)):
         return
-    subprocess.run([str(HOME / ".venv-voice" / "bin" / "python"),
-                    str(HOME / "status" / "mood_feedback.py"), "add", text,
-                    "--source", "zirka"],
-                   check=False, cwd=str(HOME), timeout=60,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # a hanging recorder loses one remark, said in the journal — not the whole reply (t1279)
+    try:
+        subprocess.run([str(HOME / ".venv-voice" / "bin" / "python"),
+                        str(HOME / "status" / "mood_feedback.py"), "add", text,
+                        "--source", "zirka"],
+                       check=False, cwd=str(HOME), timeout=60,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        print(f"zirka: відгук не записався: {e.__class__.__name__}")
 
 
 def send(bot: str, text: str) -> bool:

@@ -459,3 +459,43 @@ def test_bots_unit_budget_covers_one_worst_case_update():
         pytest.skip("no user units on this machine")
     m = re.search(r"TimeoutStartSec=(\d+)", unit.read_text())
     assert m and int(m.group(1)) >= 960, "noos-bots.service budget below one worst-case update"
+
+
+# --- t1279: a timeout in a pre-answer stage must answer with a notice, not propagate ------
+# These four stages run before the try that guards answer(); a TimeoutExpired there used to
+# escape handle_update, so the message was consumed with only a dropped.jsonl line.
+
+def hang(monkeypatch, script):
+    def run(cmd, **kw):
+        if any(str(p).endswith(script) for p in cmd):
+            raise subprocess.TimeoutExpired(cmd=script, timeout=kw.get("timeout", 1))
+        import types
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+    monkeypatch.setattr(subprocess, "run", run)
+
+
+def test_run_search_timeout_becomes_an_error_string(monkeypatch):
+    hang(monkeypatch, "search.py")
+    out = inbox.run_search("news", "лідар")
+    assert "пошук не вдався" in out and "таймаут" in out
+
+
+def test_park_reference_survives_a_hanging_notify(monkeypatch, tmp_path):
+    monkeypatch.setattr(inbox, "HOME", tmp_path)
+    hang(monkeypatch, "notify.sh")
+    out = inbox.park_reference("☽ еталон: Луна в Тельце", {"day": "today"})
+    parked = list((tmp_path / "status" / "state" / "astro-reference-inbox").glob("*.txt"))
+    assert len(parked) == 1, "the reference itself must be stored"
+    assert "збережено" in out
+    assert "головний чат" in out and "не " in out, "the failed handover note must be said"
+
+
+def test_recompute_timeout_becomes_an_error_string(monkeypatch):
+    hang(monkeypatch, "systemd-run")
+    out = inbox.recompute_forecast(date.today())
+    assert "не запустився" in out
+
+
+def test_record_feedback_timeout_is_swallowed(monkeypatch):
+    hang(monkeypatch, "mood_feedback.py")
+    inbox.record_feedback("сьогодні було спокійніше, ніж ти казала, і без жодного тертя")
