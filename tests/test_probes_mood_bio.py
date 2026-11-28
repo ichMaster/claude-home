@@ -106,3 +106,48 @@ def test_only_bio_keeps_todays_astrology(monkeypatch, tmp_path):
     assert st["day"] == TODAY
     assert st["summary"] == "сьогоднішнє читання"
     assert st["bio_conclusion"] == "Тіло просить спокою."
+
+
+# t1277 — the /mood probe must show today's v2 reading. Since the cutover nothing writes a
+# v1 summary, and the 08:20 bio run re-dates astro.state with summary="" — so the probe
+# said «ще не читався» every day, hours after the reading went out.
+V2_READING = ("ДЕНЬ\nДень тримає рівно.\n\nПРОГНОЗ\nзранку — спокій.\n\n"
+              "ОСНОВА\nw1 Сонце 15°43' Стрілець")
+
+
+def run2(probe: str, v1: dict, v2, tmp_path: Path, monkeypatch) -> dict:
+    f1 = tmp_path / "mood.json"
+    f1.write_text(json.dumps(v1, ensure_ascii=False), encoding="utf-8")
+    f2 = tmp_path / "mood-v2.json"
+    if isinstance(v2, dict):
+        f2.write_text(json.dumps(v2, ensure_ascii=False), encoding="utf-8")
+    elif isinstance(v2, str):
+        f2.write_text(v2, encoding="utf-8")
+    files = {"astro2.state": f2}
+    monkeypatch.setattr(noosconf, "path", lambda key, *a, **k: files.get(key, f1))
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        runpy.run_path(str(PROBES / f"{probe}.py"), run_name="probe")
+    return json.loads(buf.getvalue())
+
+
+def test_mood_probe_serves_todays_v2_reading(tmp_path, monkeypatch):
+    v1 = {**STATE, "summary": ""}          # what the 08:20 bio run leaves behind
+    v2 = {"day": TODAY, "reading": V2_READING}
+    got = run2("mood", v1, v2, tmp_path, monkeypatch)
+    assert "ще не" not in got["text"]
+    assert "День тримає рівно" in got["text"]
+    assert "ОСНОВА" not in got["text"] and "15°43" not in got["text"]
+    assert got["value"]["fresh"] is True
+
+
+def test_mood_probe_stale_v2_falls_back_to_v1(tmp_path, monkeypatch):
+    v2 = {"day": "2000-01-01", "reading": V2_READING}
+    got = run2("mood", STATE, v2, tmp_path, monkeypatch)
+    assert "Плутон" in got["text"] and "День тримає" not in got["text"]
+
+
+def test_mood_probe_torn_v2_falls_back_to_v1(tmp_path, monkeypatch):
+    got = run2("mood", STATE, '{"day": "' + TODAY + '", "readi', tmp_path, monkeypatch)
+    assert got["ok"] is True and got["severity"] == "info"
+    assert "Плутон" in got["text"]

@@ -19,12 +19,33 @@ from noosconf import conf, path
 
 TTL = conf("astro.ttl", 1800)
 
+def v2_reading(today: str) -> str:
+    """Today's delivered reading is v2 since 2026-11-12 (`status/mood2.py`); nothing writes
+    a v1 summary any more, and the 08:20 bio run re-dates v1 with summary="" — so reading
+    only v1 here answered «ще не читався» every day, hours after the reading went out
+    (t1277, the probe-side twin of t1268/t1273). A torn or stale file reads as "no v2",
+    falling back to v1; ОСНОВА is the audit trail and is never shown (t1154)."""
+    f = path("astro2.state", "status/state/astro2/mood-v2.json")
+    try:
+        st = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return ""
+    if st.get("day") != today:
+        return ""
+    return str(st.get("reading") or "").split("ОСНОВА")[0].strip()
+
+
 try:
     today = datetime.now(ZoneInfo(conf("astro.tz", "Europe/Kyiv"))).date().isoformat()
+    body2 = v2_reading(today)
     f = path("astro.state")
     st = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
 
-    if st.get("day") != today:
+    if body2:
+        out = {"id": "mood", "ok": True, "severity": "info",
+               "value": {"day": today, "fresh": True},
+               "text": body2, "ttl": TTL}
+    elif st.get("day") != today:
         out = {"id": "mood", "ok": True, "severity": "info",
                "value": {"day": st.get("day"), "fresh": False},
                "text": "Прогноз на сьогодні ще не читався", "ttl": TTL}
