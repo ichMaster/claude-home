@@ -134,3 +134,31 @@ def test_z_suffix_start_is_not_silently_skipped(monkeypatch, tmp_path):
                  .strftime("%Y-%m-%dT%H:%M:%SZ"))
     sent = _run_capturing(monkeypatch, tmp_path, start_raw)
     assert sent, "a Z-suffix start got no nudge at all"
+
+
+# --- t1280: the sleep window is read from the keys the config actually defines ----------
+
+def test_sleep_window_reads_committed_keys(monkeypatch):
+    """t1280 TC1 — config.json defines tasks.sleep.from/to; the module used to read
+    tasks.sleep.від/до, which exist nowhere, so a configured window was silently ignored
+    and the hardcoded 00:00–08:00 was always in force."""
+    import noosconf
+    real_conf = noosconf.conf
+
+    def fake_conf(dotted, default=None):
+        if dotted == "tasks.sleep.from":
+            return "01:00"
+        if dotted == "tasks.sleep.to":
+            return "05:00"
+        return real_conf(dotted, default)
+
+    monkeypatch.setattr(noosconf, "conf", fake_conf)
+    try:
+        mod = importlib.reload(remind)
+        assert (mod.SLEEP_FROM, mod.SLEEP_TO) == ("01:00", "05:00"), \
+            "the configured sleep window was ignored"
+        assert mod.asleep(datetime(2026, 11, 29, 3, 0))
+        assert not mod.asleep(datetime(2026, 11, 29, 7, 0))
+    finally:
+        monkeypatch.undo()
+        importlib.reload(remind)

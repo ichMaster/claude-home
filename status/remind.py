@@ -23,8 +23,8 @@ STATE = HOME / "status" / "state" / "reminders.json"
 LEAD = conf("tasks.reminders.lead_min", 15)
 CHECKIN = conf("tasks.reminders.checkin_min", 15)
 WINDOW = conf("tasks.reminders.window_min", 6)     # how wide a tick counts as "now"
-SLEEP_FROM = conf("tasks.sleep.від", "00:00")
-SLEEP_TO = conf("tasks.sleep.до", "08:00")
+SLEEP_FROM = conf("tasks.sleep.from", "00:00")
+SLEEP_TO = conf("tasks.sleep.to", "08:00")
 
 sys.path.insert(0, str(HOME / "tasks"))
 from store import state as task_state          # noqa: E402
