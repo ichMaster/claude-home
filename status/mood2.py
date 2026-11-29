@@ -415,6 +415,17 @@ def wide_relevant(entries, day: date, cap: int | None = None) -> dict:
     return out
 
 
+def wide_usable(entry: dict) -> bool:
+    """Could wide_relevant() ever keep this entry, on any day? Mirrors its keep criteria:
+    a `date` with a readable `from`, a `period` with readable `from` and `to`."""
+    kind = str(entry.get("kind") or "")
+    if kind == "date":
+        return _as_day(entry.get("from")) is not None
+    if kind == "period":
+        return _as_day(entry.get("from")) is not None and _as_day(entry.get("to")) is not None
+    return False
+
+
 def wide_entries(day: date, note=lambda *a: None) -> list[dict]:
     """His month and year read into entries once, then cached by the text (t1195).
 
@@ -446,6 +457,13 @@ def wide_entries(day: date, note=lambda *a: None) -> list[dict]:
         # through the month — cached, it would come back every morning with no model call and
         # no note (t1197). Retrying tomorrow costs one call; remembering costs the horizon.
         note("ширші горизонти: стадія не повернула жодного запису")
+        return entries
+    if not any(wide_usable(e) for e in entries):
+        # The same flake, non-empty: wide.md tells the model to null the dates of an
+        # unreadable span, and wide_relevant() drops every such entry — cached under the
+        # month's unchanging hash, the garbage would silence the horizon for the rest of
+        # the month (t1282, the consequence t1197 closed for the empty case).
+        note("ширші горизонти: жоден запис не читається — не кешую")
         return entries
     cache.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_text(cache, json.dumps({"key": key, "entries": entries},

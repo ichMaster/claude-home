@@ -300,3 +300,36 @@ def test_an_empty_answer_is_not_cached(monkeypatch, tmp_path):
     assert mood2.wide_entries(DAY) == []
     assert mood2.wide_entries(DAY) == ENTRIES
     assert calls == ["wide", "wide"], "the empty first answer must not come back from cache"
+
+
+# --- t1282: an extraction with no usable entry is a flake like the empty one ----------------
+# wide.md tells the model to set from/to null for unreadable spans, and wide_relevant()
+# drops such entries with a journal-only note — so a non-empty but all-unusable answer,
+# cached under the month's unchanging hash, silenced the horizon for the rest of the month.
+
+UNUSABLE = [
+    {"scope": "місяць", "kind": "period", "from": None, "to": None, "weight": 3,
+     "bodies": "Нептун", "meaning": "Відрізок зрозуміти неможливо.", "natal": None},
+    {"scope": "рік", "kind": "дата", "from": "2026-11-16", "to": None, "weight": 4,
+     "bodies": "Плутон", "meaning": "Вид не з контракту.", "natal": None},
+]
+
+
+def test_an_all_unusable_answer_is_not_cached(monkeypatch, tmp_path):
+    """TC1 — the regression: a garbage extraction is retried next run, never remembered."""
+    answers = [json.dumps(UNUSABLE, ensure_ascii=False),
+               json.dumps(ENTRIES, ensure_ascii=False)]
+    calls = []
+
+    def fake_call(stage, prompt):
+        calls.append(stage)
+        return answers.pop(0)
+
+    monkeypatch.setattr(mood2, "call", fake_call)
+    monkeypatch.setattr(mood2, "state_path", lambda key: tmp_path / f"v2-{key}")
+    monkeypatch.setattr(astro_learn, "references",
+                        lambda day=None: [{"day": "2026-11-01", "period": "місяць",
+                                           "text": "листопад"}])
+    assert mood2.wide_entries(DAY) == UNUSABLE
+    assert mood2.wide_entries(DAY) == ENTRIES
+    assert calls == ["wide", "wide"], "the unusable answer must not come back from cache"
