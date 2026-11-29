@@ -1032,6 +1032,8 @@ def main() -> int:
             print(f"\n(заготовки: {', '.join(stubs)} — фаза 1, t1143)", file=sys.stderr)
     except (Unconfigured, MissingPrompt, NotReady) as e:
         print(f"v2: {e}", file=sys.stderr)
+        if args.send:
+            report_failure(f"Ранкове читання не запустилось: {e}")
         return 2
     except NoCalendar as e:
         print(f"v2: {e}", file=sys.stderr)

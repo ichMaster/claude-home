@@ -372,3 +372,25 @@ def test_no_calendar_keeps_its_own_code(monkeypatch, capsys):
     code, said = _crashing_main(monkeypatch, mood2.NoCalendar("календаря немає"))
     assert code == 4
     assert said and "Ранкового читання сьогодні немає" in said[0]
+
+
+# --- t1281: a config/prompt error under --send speaks too -----------------------------------
+# The (Unconfigured, MissingPrompt, NotReady) tier was the one tier without report_failure:
+# a deleted stage prompt or a clobbered astro2 block killed the 08:15 run with one journal
+# line, and Zirka's chat stayed silent — the exact failure t1160/t1196/t1200 closed for
+# every other error class.
+
+def test_a_missing_prompt_under_send_reports(monkeypatch):
+    """TC1 — the regression: a configuration error must not leave the morning silent."""
+    code, said = _crashing_main(monkeypatch, mood2.MissingPrompt("немає промпту «day»"))
+    assert code == 2
+    assert said and "немає промпту «day»" in said[0]
+
+
+def test_a_missing_prompt_without_send_stays_in_the_terminal(monkeypatch, capsys):
+    """TC2 — a manual run speaks to the terminal, not to her chat."""
+    code, said = _crashing_main(monkeypatch, mood2.MissingPrompt("немає промпту «day»"),
+                                send=False)
+    assert code == 2
+    assert said == []
+    assert "немає промпту" in capsys.readouterr().err
