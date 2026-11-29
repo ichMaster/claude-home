@@ -41,7 +41,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from noosconf import atomic_write_text, conf, path                       # noqa: E402
+from noosconf import atomic_write_text, conf, locked, path               # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import claude_auth                                                       # noqa: E402  t1188
 
@@ -787,35 +787,41 @@ def poll(bot: str, dry_run: bool = False) -> int:
         print(f"{bot}: не знаю chat_id власника — пропускаю")
         return 0
 
-    st = load_state(bot)
-    try:
-        res = api(token, "getUpdates", offset=st.get("offset", 0), timeout=0, limit=20)
-    except Exception as e:                                               # noqa: BLE001
-        print(f"{bot}: getUpdates не вдався: {e}")
-        return 0
-    if not res.get("ok"):
-        print(f"{bot}: getUpdates відмовив: {str(res)[:200]}")
-        return 0
-
-    answered = 0
-    for upd in res.get("result", []):
-        st["offset"] = upd["update_id"] + 1
-        # one bad update (a transcription timeout, a dead network, a hung notify.sh) must
-        # not abort the batch: letting it escape skips save_state, and the next timer run
-        # re-answers everything already sent (t1041). Logged and skipped instead.
+    # One poll per bot at a time, across processes (t1283): the timer run and a manual
+    # `inbox.py --bot zirka` both read the same saved offset, and Telegram confirms updates
+    # only via a later getUpdates with a higher offset — the overlap answered the whole
+    # batch twice and the last save_state clobbered the other's history. The second caller
+    # waits here, then sees the fresh offset and fetches only what is genuinely new.
+    with locked(state_file(bot)):
+        st = load_state(bot)
         try:
-            answered += handle_update(bot, token, owner, st, upd, dry_run)
+            res = api(token, "getUpdates", offset=st.get("offset", 0), timeout=0, limit=20)
         except Exception as e:                                           # noqa: BLE001
-            print(f"{bot}: збій обробки повідомлення: {e}")
-            log_dropped(bot, f"збій обробки: {e}", upd)
-        # committed after every update, not once per batch: the oneshot service can be
-        # SIGKILLed past TimeoutStartSec mid-backlog, and a batch-level save replays
-        # every already-answered message two minutes later, on a loop (t1089). A dry
-        # run still commits nothing — it must not consume the queue (2026-10-30).
-        if not dry_run:
-            save_state(bot, st)
+            print(f"{bot}: getUpdates не вдався: {e}")
+            return 0
+        if not res.get("ok"):
+            print(f"{bot}: getUpdates відмовив: {str(res)[:200]}")
+            return 0
 
-    return answered
+        answered = 0
+        for upd in res.get("result", []):
+            st["offset"] = upd["update_id"] + 1
+            # one bad update (a transcription timeout, a dead network, a hung notify.sh) must
+            # not abort the batch: letting it escape skips save_state, and the next timer run
+            # re-answers everything already sent (t1041). Logged and skipped instead.
+            try:
+                answered += handle_update(bot, token, owner, st, upd, dry_run)
+            except Exception as e:                                       # noqa: BLE001
+                print(f"{bot}: збій обробки повідомлення: {e}")
+                log_dropped(bot, f"збій обробки: {e}", upd)
+            # committed after every update, not once per batch: the oneshot service can be
+            # SIGKILLed past TimeoutStartSec mid-backlog, and a batch-level save replays
+            # every already-answered message two minutes later, on a loop (t1089). A dry
+            # run still commits nothing — it must not consume the queue (2026-10-30).
+            if not dry_run:
+                save_state(bot, st)
+
+        return answered
 
 
 def main() -> int:

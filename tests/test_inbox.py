@@ -499,3 +499,40 @@ def test_recompute_timeout_becomes_an_error_string(monkeypatch):
 def test_record_feedback_timeout_is_swallowed(monkeypatch):
     hang(monkeypatch, "mood_feedback.py")
     inbox.record_feedback("сьогодні було спокійніше, ніж ти казала, і без жодного тертя")
+
+
+# --- t1283: one poll per bot at a time, across processes ------------------------------------
+# The timer run and a manual `inbox.py --bot zirka` both read the same saved offset, and
+# Telegram confirms updates only via a later getUpdates with a higher offset — the overlap
+# answered the whole batch twice (reply, cap, calibration log, parked reference) and the
+# last save_state clobbered the other's history.
+
+def test_poll_holds_a_cross_process_lock(monkeypatch, bot_env):
+    """TC1 — while poll() is mid-run the per-bot flock sidecar is held; afterwards it is
+    free again, so a waiting second caller proceeds with the fresh offset."""
+    import fcntl
+    import threading
+
+    inside, release = threading.Event(), threading.Event()
+
+    def blocking_api(*a, **k):
+        inside.set()
+        assert release.wait(10), "the test never released the api stub"
+        return {"ok": True, "result": []}
+
+    monkeypatch.setattr(inbox, "api", blocking_api)
+    t = threading.Thread(target=inbox.poll, args=("zirka",))
+    t.start()
+    try:
+        assert inside.wait(10), "poll never reached getUpdates"
+        sidecar = inbox.state_file("zirka").with_name(".zirka.json.lock")
+        with open(sidecar, "a+") as h:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(h.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    finally:
+        release.set()
+        t.join(10)
+    assert not t.is_alive()
+    with open(sidecar, "a+") as h:                 # released: no deadlock for the next run
+        fcntl.flock(h.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(h.fileno(), fcntl.LOCK_UN)
