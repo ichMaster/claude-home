@@ -641,6 +641,7 @@ def handle_update(bot: str, token: str, owner: str, st: dict, upd: dict,
         return 0
     text = (msg.get("text") or msg.get("caption") or "").strip()
     voice_failed = False
+    untrusted = False   # bulk third-party content reached the prompt this turn (t1285)
     if not text and msg.get("voice"):
         try:
             text = transcribe(token, msg["voice"]["file_id"])
@@ -682,6 +683,7 @@ def handle_update(bot: str, token: str, owner: str, st: dict, upd: dict,
             return 0
         if body:
             text = f"{text}\n\n{body}".strip()
+            untrusted = True
             print(f"{bot}: документ прочитано: {len(body)} символів")
     if not text:
         if voice_failed:
@@ -711,12 +713,14 @@ def handle_update(bot: str, token: str, owner: str, st: dict, upd: dict,
         if want["mode"] == "search":
             print(f"{bot}: пошук [{want['scope']}] {want['query']}")
             search = run_search(want["scope"], want["query"])
+            untrusted = untrusted or bool(search)
             st["last_scope"] = want["scope"]     # a follow-up inherits this area
     elif bot == "zirka":
         kind = zirka_kind(text)
         if kind["kind"] == "reference":
             print(f"{bot}: прогноз астролога ({kind.get('period')}) — кладу, не вчусь")
             search = park_reference(text, kind)
+            untrusted = True                     # another astrologer's full text (t1285)
         elif kind["kind"] == "recalc":
             # asked for from her own chat, so he does not have to reach a terminal to get
             # the day re-read (the owner, 2026-10-31). Started here, not by the model.
@@ -739,12 +743,13 @@ def handle_update(bot: str, token: str, owner: str, st: dict, upd: dict,
             send(bot, "Не вийшло відповісти — спробуй ще раз трохи згодом, будь ласка.")
         return 0
     reply, request = split_handoff(reply)
-    if request and bot == "bruno" and search:
-        # the prompt carried raw fetched web pages: a «ПЕРЕДАТИ» born there is a planted
-        # line in an article, not the owner's wish, and it must never speak in the main
-        # chat (t1163). A search answer has no legitimate handoff to make.
-        print(f"{bot}: ПЕРЕДАТИ з пошукової відповіді відкинуто: {request[:120]}")
-        log_dropped(bot, "ПЕРЕДАТИ з пошуку", upd)
+    if request and untrusted:
+        # the prompt carried bulk third-party content — raw fetched web pages (t1163), a
+        # forwarded document or a parked reference (t1285): a «ПЕРЕДАТИ» born there is a
+        # planted line, not the owner's wish, and it must never speak in the main chat.
+        # The owner's own typed or spoken request keeps the designed handoff.
+        print(f"{bot}: ПЕРЕДАТИ з недовіреного вмісту відкинуто: {request[:120]}")
+        log_dropped(bot, "ПЕРЕДАТИ з недовіреного вмісту", upd)
         request = ""
     if not reply:
         return 0
