@@ -806,16 +806,14 @@ def main() -> int:
 
     astro.SUBJECT = args.subject
     day = date.fromisoformat(args.day) if args.day else today()
-    computed = astro.format_biorhythms(astro.biorhythms(astro.birth_data().date, day))
 
     if args.show:
         f = path("astro.state")
         print(f.read_text(encoding="utf-8") if f.is_file() else "на сьогодні ще немає")
         return 0
 
-    facts = astro.facts(day)
     if args.facts:
-        for f in facts:
+        for f in astro.facts(day):
             print(f"{f['id']:>14}  {f['text']}"
                   + (f"  [{f['window_text']}]" if f["window_text"] else ""))
         return 0
@@ -837,6 +835,7 @@ def main() -> int:
         if not parts.get("вибір"):
             print("у лозі немає вибору на сьогодні", file=sys.stderr)
             return 1
+        facts = astro.facts(day)
         forecast = write_forecast(natal_text(), day, facts, note=note,
                                   partial=None, picked=parts["вибір"])
         text = astro_message(day, forecast)
@@ -848,6 +847,21 @@ def main() -> int:
         return 0 if send(text, note=note) else 2
 
     if args.only == "bio":                        # the biorhythms alone: one call, no ephemeris reading
+        # The config read is inside the net too: birth_data() raises SystemExit when
+        # astro.birth is unconfigured, and that used to fire at the top of main() — before
+        # any report_failure — so the 08:20 timer died with one journal line and the chat
+        # stayed silent (t1287). SystemExit is not an Exception, hence the explicit catch.
+        try:
+            computed = astro.format_biorhythms(
+                astro.biorhythms(astro.birth_data().date, day))
+        except (Exception, SystemExit) as e:
+            if args.dry_run:
+                raise
+            report_failure("Біоритми сьогодні не порахувались: не прочитались дані "
+                           "народження чи конфігурація. Треба глянути astro.birth у "
+                           "config.local.json.")
+            print(f"збій даних для біоритмів: {e}", file=sys.stderr)
+            return 1
         try:
             bio = write_biorhythms(day, computed)
         except Exception as e:
@@ -880,6 +894,8 @@ def main() -> int:
             return 2
         return 0
 
+    computed = astro.format_biorhythms(astro.biorhythms(astro.birth_data().date, day))
+    facts = astro.facts(day)
     natal = natal_text()
     note(f"1/3 вибір матеріалу: {len(facts)} фактів")
     partial = {"факти": fact_lines(facts)}

@@ -162,3 +162,37 @@ def test_mood_probe_strips_audit_markers(tmp_path, monkeypatch):
     got = run2("mood", v1, v2, tmp_path, monkeypatch)
     assert "[p1" not in got["text"] and "[w1]" not in got["text"]
     assert "День тримає рівно." in got["text"]
+
+
+# t1287 — the 08:20 bio timer path must be guarded from its first config read: birth_data
+# raising SystemExit (or facts crashing) before the t1274 nets was a silent morning.
+
+def test_only_bio_reports_when_birth_data_is_unconfigured(monkeypatch, tmp_path):
+    """TC1 (t1287): astro.birth unconfigured → report_failure speaks, main returns 1,
+    nothing escapes to kill the unit silently."""
+    import sys
+    sys.path.insert(0, str(ROOT / "status"))
+    import mood
+
+    def no_birth():
+        raise SystemExit("astro.birth у config.local.json не заповнено")
+
+    reported = []
+    monkeypatch.setattr(mood, "report_failure", lambda text: reported.append(text))
+    monkeypatch.setattr(mood.astro, "birth_data", no_birth)
+    monkeypatch.setattr(mood.sys, "argv", ["mood.py", "--only", "bio", "--day", TODAY])
+    assert mood.main() == 1
+    assert reported, "збій до першої сітки мусить сказати про себе в чат"
+
+
+def test_only_bio_reads_no_ephemeris(monkeypatch, tmp_path):
+    """TC2 (t1287): the bio-only run computes no transit day — its own comment promised
+    «no ephemeris reading», and the unguarded facts() call widened the crash window."""
+    import pytest, sys
+    sys.path.insert(0, str(ROOT / "status"))
+    import mood
+    monkeypatch.setattr(mood.astro, "facts",
+                        lambda day: pytest.fail("bio-only не сміє читати ефемериди"))
+    st = _bio_run(monkeypatch, tmp_path,
+                  {"day": TODAY, "biorhythms": "", "bio_conclusion": "", "summary": ""})
+    assert st["bio_conclusion"] == "Тіло просить спокою."
