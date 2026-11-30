@@ -1017,7 +1017,10 @@ def report_failure(text: str) -> None:
     args = [str(HOME / "notify.sh")]
     if conf(f"telegram.bots.{role}"):
         args += ["--bot", role]
-    profile = conf2("voice_profile", "zorya-reading")
+    # Plain conf, not conf2: this net reports a missing astro2 block among other things, and
+    # conf2's require_config() re-raised Unconfigured right here — the exception escaped
+    # main() and the morning stayed silent, defeating the t1281 net (t1286).
+    profile = conf(f"{CONFIG_KEY}.voice_profile", "zorya-reading")
     if profile:
         args += ["--voice-profile", str(profile)]
     try:

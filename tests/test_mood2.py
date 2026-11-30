@@ -394,3 +394,17 @@ def test_a_missing_prompt_without_send_stays_in_the_terminal(monkeypatch, capsys
     assert code == 2
     assert said == []
     assert "немає промпту" in capsys.readouterr().err
+
+
+def test_report_failure_survives_a_missing_astro2_block(monkeypatch):
+    """t1286 — report_failure is the net under a missing/clobbered astro2 block (t1281),
+    so it must not read that block through require_config: doing so re-raised Unconfigured,
+    the exception escaped main(), and the 08:15 morning stayed silent."""
+    calls = []
+    monkeypatch.setattr(mood2.subprocess, "run",
+                        lambda cmd, **kw: calls.append(cmd) or None)
+    monkeypatch.setattr(mood2, "conf",
+                        lambda key, default=None: None if key == "astro2" else default)
+    mood2.report_failure("читання не склалось")          # must not raise
+    assert calls, "notify.sh мусить бути викликаний і без блоку astro2"
+    assert "читання не склалось" in calls[0][-1]
