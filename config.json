@@ -52,6 +52,7 @@
       "imap_port": 993,
       "lookback_days": 2,
       "max_messages": 60,
+      "timeout": 25,
       "ttl": 600
     },
     "news": {

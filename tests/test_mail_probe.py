@@ -161,3 +161,64 @@ def test_missing_stored_uidvalidity_does_not_reset(monkeypatch, tmp_path, capsys
     fake, state, said = _run(monkeypatch, tmp_path, '{"last_uid": 48213}', capsys)
     assert fake.searches and fake.searches[0].startswith("UID 48214"), \
         "the cursor was reset without evidence of a new epoch"
+
+
+# --- t1288: the probe must read the keys the committed config defines ------------------------
+
+def _reload_with_conf(monkeypatch, overrides):
+    """Reload mail.py with probes.mail.* answered from `overrides` (absent → the code
+    default) and everything else — paths.home above all — from the real config."""
+    import noosconf
+    real = noosconf.conf
+
+    def fake(key, default=None):
+        if key.startswith("probes.mail."):
+            return overrides.get(key, default)
+        return real(key, default)
+
+    monkeypatch.setattr(noosconf, "conf", fake)
+    return importlib.reload(mail)
+
+
+def test_batch_cap_comes_from_max_messages(monkeypatch):
+    """TC1 (t1288): config.json commits probes.mail.max_messages; the code read
+    probes.mail.batch — a key that exists nowhere — so tuning the cap changed nothing."""
+    try:
+        m = _reload_with_conf(monkeypatch, {"probes.mail.max_messages": 5})
+        assert m.BATCH == 5
+    finally:
+        monkeypatch.undo()
+        importlib.reload(mail)
+
+
+def test_imap_host_and_port_come_from_config(monkeypatch, tmp_path):
+    """TC2 (t1288): imap_host/imap_port from the config must reach the connection."""
+    captured = {}
+
+    class FakeIMAP:
+        def __init__(self, host, port, **kw):
+            captured.update(host=host, port=port)
+            raise mail.imaplib.IMAP4.error("stop here")
+
+    try:
+        m = _reload_with_conf(monkeypatch, {"probes.mail.imap_host": "imap.example.org",
+                                            "probes.mail.imap_port": 1993})
+        monkeypatch.setattr(m.imaplib, "IMAP4_SSL", FakeIMAP)
+        monkeypatch.setattr(m, "env", lambda: {"GMAIL_USER": "u", "GMAIL_APP_PASSWORD": "p"})
+        monkeypatch.setattr(m, "STATE", tmp_path / "mail.json")
+        with pytest.raises(SystemExit):
+            m.main()
+        assert captured == {"host": "imap.example.org", "port": 1993}
+    finally:
+        monkeypatch.undo()
+        importlib.reload(mail)
+
+
+def test_defaults_without_config(monkeypatch):
+    """TC3 (t1288): nothing configured → 60 / imap.gmail.com / 993 / 25 s."""
+    try:
+        m = _reload_with_conf(monkeypatch, {})
+        assert (m.BATCH, m.TIMEOUT, m.HOST, m.PORT) == (60, 25, "imap.gmail.com", 993)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(mail)

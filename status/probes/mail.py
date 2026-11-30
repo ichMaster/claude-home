@@ -22,8 +22,13 @@ STATE = HOME / "status" / "state" / "mail.json"
 ENV = HOME / ".env.gmail"
 RULES = HOME / "status" / "mail-rules.json"
 LOOKBACK_DAYS = conf("probes.mail.lookback_days", 2)  # window used when no state yet
-BATCH = conf("probes.mail.batch", 60)                 # headers fetched per run
+# The keys config.json actually commits (t1288): the code used to read probes.mail.batch —
+# a key that existed nowhere — and hardcode the host and port, so tuning the committed
+# max_messages / imap_host / imap_port silently changed nothing.
+BATCH = conf("probes.mail.max_messages", 60)          # headers fetched per run
 TIMEOUT = conf("probes.mail.timeout", 25)             # seconds, applies to the whole session
+HOST = conf("probes.mail.imap_host", "imap.gmail.com")
+PORT = conf("probes.mail.imap_port", 993)
 
 DEFAULT_RULES = {
     "шум": ["newsletters-noreply@linkedin.com", "udemymail.com", "aliexpress.com",
@@ -99,7 +104,7 @@ def main():
     state, last_uid = load_state()
 
     try:
-        M = imaplib.IMAP4_SSL("imap.gmail.com", 993, timeout=TIMEOUT)
+        M = imaplib.IMAP4_SSL(HOST, PORT, timeout=TIMEOUT)
         M.login(user, pw)
         M.select("INBOX", readonly=True)
 
