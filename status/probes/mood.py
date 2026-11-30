@@ -9,7 +9,7 @@ paying for a second reading.
 A state file from an earlier day means the morning run has not happened yet — `ok` stays
 true (a missing horoscope is not a fault), the text says so.
 """
-import json, sys
+import json, re, sys
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -18,6 +18,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from noosconf import conf, path
 
 TTL = conf("astro.ttl", 1800)
+
+# mood2.MARK, duplicated: the probe must stay a light script and cannot import the pipeline
+# (it pulls in the ephemeris stack). The markers tie a claim to its position in the log —
+# mood2's own sender strips them before anything is spoken, and so must this (t1284).
+MARK = re.compile(r"[ \t]*\[[pw]\d+(?:[ \t]*,[ \t]*[pw]\d+)*\]")
 
 def v2_reading(today: str) -> str:
     """Today's delivered reading is v2 since 2026-11-12 (`status/mood2.py`); nothing writes
@@ -32,7 +37,8 @@ def v2_reading(today: str) -> str:
         return ""
     if st.get("day") != today:
         return ""
-    return str(st.get("reading") or "").split("ОСНОВА")[0].strip()
+    head = str(st.get("reading") or "").split("ОСНОВА")[0]
+    return MARK.sub("", head).strip()
 
 
 try:

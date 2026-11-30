@@ -111,7 +111,7 @@ def test_only_bio_keeps_todays_astrology(monkeypatch, tmp_path):
 # t1277 — the /mood probe must show today's v2 reading. Since the cutover nothing writes a
 # v1 summary, and the 08:20 bio run re-dates astro.state with summary="" — so the probe
 # said «ще не читався» every day, hours after the reading went out.
-V2_READING = ("ДЕНЬ\nДень тримає рівно.\n\nПРОГНОЗ\nзранку — спокій.\n\n"
+V2_READING = ("ДЕНЬ\nДень тримає рівно. [p1,p2]\n\nПРОГНОЗ\nзранку — спокій. [w1]\n\n"
               "ОСНОВА\nw1 Сонце 15°43' Стрілець")
 
 
@@ -151,3 +151,14 @@ def test_mood_probe_torn_v2_falls_back_to_v1(tmp_path, monkeypatch):
     got = run2("mood", STATE, '{"day": "' + TODAY + '", "readi', tmp_path, monkeypatch)
     assert got["ok"] is True and got["severity"] == "info"
     assert "Плутон" in got["text"]
+
+
+def test_mood_probe_strips_audit_markers(tmp_path, monkeypatch):
+    """t1284 — the stored v2 reading carries inline audit markers ([p1,p2], [w1]); mood2's
+    own sender strips them before anything is spoken, and the probe must do the same —
+    the markers belong to the log, not to /mood or the digest."""
+    v1 = {**STATE, "summary": ""}
+    v2 = {"day": TODAY, "reading": V2_READING}
+    got = run2("mood", v1, v2, tmp_path, monkeypatch)
+    assert "[p1" not in got["text"] and "[w1]" not in got["text"]
+    assert "День тримає рівно." in got["text"]
