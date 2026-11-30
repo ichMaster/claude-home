@@ -28,9 +28,9 @@
   },
   "probes": {
     "loe": {
-      "url": "https://alerts.energy/lvivska-oblast",
+      "url": "https://api.loe.lviv.ua/api/menus?page=1&type=photo-grafic&jsonld=1",
       "queue": "4.1",
-      "ttl": 900
+      "ttl": 1800
     },
     "alarm": {
       "url": "https://vadimklimenko.com/map/statuses.json",
