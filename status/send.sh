@@ -13,22 +13,33 @@ while true; do
   esac
 done
 
+collect() {  # probe ids… → marked lines; non-zero when the pipeline fails (pipefail is on)
+  ./status/run.sh "$@" | "$HOME/claude-home/.venv-voice/bin/python" -c "
+import json,sys
+marks={'alert':'🔴','warn':'🟡','info':'•','quiet':'·'}
+for p in json.load(sys.stdin):
+    print(marks.get(p.get('severity','info'),'•'), p.get('text',''))"
+}
+
+# a crashed pipeline or an empty body is a reported failure, never a quiet SUCCESS in
+# systemctl — that is how a weather message used to disappear without a trace (t1294);
+# run.sh substitutes fallback JSON for a dead probe, so a healthy run is never empty
 if [ "$split" = 1 ]; then
+  rc=0
   for id in "$@"; do
-    body=$(./status/run.sh "$id" | "$HOME/claude-home/.venv-voice/bin/python" -c "
-import json,sys
-marks={'alert':'🔴','warn':'🟡','info':'•','quiet':'·'}
-for p in json.load(sys.stdin):
-    print(marks.get(p.get('severity','info'),'•'), p.get('text',''))")
-    [ -n "$body" ] && ./notify.sh --voice "$body"
+    if body=$(collect "$id") && [ -n "$body" ]; then
+      ./notify.sh --voice "$body" || rc=1
+    else
+      ./notify.sh --quiet "⚠️ Стан не зібрався: проба $id не відповіла"
+      rc=1
+    fi
   done
-  exit 0
+  exit "$rc"
 fi
-body=$(./status/run.sh "$@" | "$HOME/claude-home/.venv-voice/bin/python" -c "
-import json,sys
-marks={'alert':'🔴','warn':'🟡','info':'•','quiet':'·'}
-for p in json.load(sys.stdin):
-    print(marks.get(p.get('severity','info'),'•'), p.get('text',''))")
+if ! body=$(collect "$@") || [ -z "$body" ]; then
+  ./notify.sh --quiet "⚠️ Стан не зібрався: $*"
+  exit 1
+fi
 [ -n "$title" ] && body="$title
 
 $body"
