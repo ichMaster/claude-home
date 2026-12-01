@@ -516,6 +516,11 @@ def run_search(scope: str, query: str) -> str:
     return "\n".join(lines)
 
 
+# history turns replayed into the prompt — build_prompt and the handoff taint gate must
+# agree on this depth, or a poisoned entry could speak after the gate stopped looking (t1292)
+PROMPT_TURNS = 8
+
+
 def build_prompt(bot: str, history: list[dict], message: str,
                  search: str = "") -> str:
     _, _, prompt_file = BOTS[bot]
@@ -528,7 +533,7 @@ def build_prompt(bot: str, history: list[dict], message: str,
         body = body.replace("{{" + key + "}}", value)
     text += body + "\n\n## Останні репліки в цьому чаті\n\n"
     text += ("\n".join(f"{'він' if h['role'] == 'user' else 'ти'}: {h['text']}"
-                       for h in history[-8:]) or "(порожньо)")
+                       for h in history[-PROMPT_TURNS:]) or "(порожньо)")
     text += ("\n\n## Нове повідомлення\n\n" + message +
              "\n\nВідповідай текстом, без заголовків і без розмітки. Нічого, крім самої "
              "відповіді, не виводь.")
@@ -642,6 +647,11 @@ def handle_update(bot: str, token: str, owner: str, st: dict, upd: dict,
     text = (msg.get("text") or msg.get("caption") or "").strip()
     voice_failed = False
     untrusted = False   # bulk third-party content reached the prompt this turn (t1285)
+    if any(k in msg for k in ("forward_origin", "forward_date", "forward_from",
+                              "forward_from_chat", "forward_sender_name")):
+        # a forwarded post is wholly third-party bulk content, whatever its text says; the
+        # origin field itself is shaped by the forwarded message, so it is not consulted (t1293)
+        untrusted = True
     if not text and msg.get("voice"):
         try:
             text = transcribe(token, msg["voice"]["file_id"])
@@ -743,17 +753,22 @@ def handle_update(bot: str, token: str, owner: str, st: dict, upd: dict,
             send(bot, "Не вийшло відповісти — спробуй ще раз трохи згодом, будь ласка.")
         return 0
     reply, request = split_handoff(reply)
-    if request and untrusted:
+    if request and (untrusted or any(h.get("untrusted")
+                                     for h in st.get("history", [])[-PROMPT_TURNS:])):
         # the prompt carried bulk third-party content — raw fetched web pages (t1163), a
-        # forwarded document or a parked reference (t1285): a «ПЕРЕДАТИ» born there is a
-        # planted line, not the owner's wish, and it must never speak in the main chat.
-        # The owner's own typed or spoken request keeps the designed handoff.
+        # forwarded document or a parked reference (t1285), this turn or replayed from a
+        # stored turn (t1292): a «ПЕРЕДАТИ» born there is a planted line, not the owner's
+        # wish, and it must never speak in the main chat. The owner's own typed or spoken
+        # request with a clean recent history keeps the designed handoff.
         print(f"{bot}: ПЕРЕДАТИ з недовіреного вмісту відкинуто: {request[:120]}")
         log_dropped(bot, "ПЕРЕДАТИ з недовіреного вмісту", upd)
         request = ""
     if not reply:
         return 0
-    st.setdefault("history", []).append({"role": "user", "text": clip_entry(text)})
+    # an untrusted turn is stored with its marker, so the taint survives into the turns
+    # that will replay it (t1292)
+    taint = {"untrusted": True} if untrusted else {}
+    st.setdefault("history", []).append({"role": "user", "text": clip_entry(text), **taint})
     # The owner's words stay in history either way — he did speak. The reply, the cap
     # charge and the success print are committed only after a true delivery: a failed one
     # is the same loss class t1185/t1213/t1227 closed on the other legs (t1249). The
@@ -763,7 +778,7 @@ def handle_update(bot: str, token: str, owner: str, st: dict, upd: dict,
         print(f"{bot}: доставка не вдалася")
         log_dropped(bot, "доставка не вдалася", upd)
         return 0
-    st["history"].append({"role": "bot", "text": clip_entry(reply)})
+    st["history"].append({"role": "bot", "text": clip_entry(reply), **taint})
     st.setdefault("answers", []).append(
         datetime.now().astimezone().isoformat(timespec="seconds"))
     # Persisted the moment the reply is truly out: hand_over below costs minutes (another
