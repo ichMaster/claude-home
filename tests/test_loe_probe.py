@@ -112,6 +112,54 @@ def test_the_text_is_relative_to_the_moment(clock, expected):
     assert expected in r["text"]
 
 
+# --- t1290: an empty Today body is "unavailable", never "no outages" -----------------
+
+def blank_today(doc, *, drop_key=False):
+    for it in doc["hydra:member"][0]["menuItems"]:
+        if it.get("name") == "Today":
+            if drop_key:
+                it.pop("rawHtml", None)
+            else:
+                it["rawHtml"] = ""
+            return doc
+    raise AssertionError("no Today item in the sample")
+
+
+@pytest.mark.parametrize("drop_key", [False, True])
+def test_an_empty_today_body_is_unavailable_not_all_clear(drop_key):
+    r = loe.schedule(blank_today(payload(), drop_key=drop_key), "4.1", at("08:43"))
+    assert r["ok"] is False
+    assert r["severity"] == "warn"
+    assert "недоступ" in r["text"].lower()
+    assert "не заплановано" not in r["text"]
+    assert r["ttl"] == 300
+
+
+# --- t1291: the current day sitting under the Tomorrow item is served ----------------
+
+def test_the_current_day_under_tomorrow_is_served_after_midnight():
+    doc = set_line(payload(), "Група 4.1. Електроенергії немає з 19:00 до 21:00.",
+                   heading="29.11.2026")
+    doc = set_line(doc, "Група 4.1. Електроенергії немає з 00:00 до 04:00.",
+                   name="Tomorrow", heading="30.11.2026")
+    r = loe.schedule(doc, "4.1", at("00:30"))
+    assert r["value"]["intervals"] == [("00:00", "04:00")]
+    assert r["value"]["day"] == "2026-11-30"
+    assert r["severity"] == "warn"
+    assert "зараз без світла" in r["text"]
+    assert not r["value"].get("tomorrow")
+
+
+def test_a_tomorrow_dated_elsewhere_does_not_rescue_a_stale_today():
+    doc = set_line(payload(), "Група 4.1. Електроенергії немає з 19:00 до 21:00.",
+                   heading="28.11.2026")
+    doc = set_line(doc, "Група 4.1. Електроенергії немає з 00:00 до 04:00.",
+                   name="Tomorrow", heading="29.11.2026")
+    r = loe.schedule(doc, "4.1", at("08:43"))
+    assert r["value"]["intervals"] == []
+    assert "інш" in r["text"].lower()
+
+
 # --- TC7 a dead source --------------------------------------------------------------
 
 def test_a_transport_error_is_reported_as_a_warning(monkeypatch):

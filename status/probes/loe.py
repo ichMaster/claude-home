@@ -109,6 +109,12 @@ def schedule(payload, queue, now, ttl=None):
                 "ttl": 300}
 
     lines = lines_of(today.get("rawHtml"))
+    # an empty body says nothing about the day — "no outages" from it would be a
+    # confident false all-clear (t1290)
+    if not lines:
+        return {"id": "loe", "ok": False, "severity": "warn",
+                "text": "Графік недоступний: розділ з графіком порожній",
+                "ttl": 300}
     day = day_of(lines)
     value = {"cherga": queue, "schedule": "", "intervals": [],
              "updated": updated_at(lines), "day": day.isoformat() if day else ""}
@@ -116,22 +122,29 @@ def schedule(payload, queue, now, ttl=None):
     tom = item(payload, "Tomorrow")
     tom_lines = lines_of(tom.get("rawHtml")) if tom else []
     tom_windows = windows(tom_lines, queue) if tom_lines else []
+    tom_day = day_of(tom_lines) if tom_lines else None
     if tom_lines:
-        tom_day = day_of(tom_lines)
         value["tomorrow"] = {"day": tom_day.isoformat() if tom_day else "",
                              "intervals": tom_windows,
                              "schedule": as_text(tom_windows)}
 
+    intervals = windows(lines, queue)
+
     # a schedule for another date says nothing about today, and saying it does is the
     # one failure that matters here
     if day and day != now.date():
-        return {"id": "loe", "ok": True, "severity": "info", "value": value,
-                "text": (f"Світло: графік на сьогодні ще не опублікували — "
-                         f"на руках інша дата, {day.strftime('%d.%m.%Y')} "
-                         f"(черга {queue})"),
-                "ttl": 300}
-
-    intervals = windows(lines, queue)
+        # before the operator rotates the items, the current day sits under
+        # Tomorrow — serve it rather than deny a schedule we are holding (t1291)
+        if tom_day == now.date():
+            value["day"] = tom_day.isoformat()
+            value.pop("tomorrow", None)
+            intervals = tom_windows
+        else:
+            return {"id": "loe", "ok": True, "severity": "info", "value": value,
+                    "text": (f"Світло: графік на сьогодні ще не опублікували — "
+                             f"на руках інша дата, {day.strftime('%d.%m.%Y')} "
+                             f"(черга {queue})"),
+                    "ttl": 300}
     value["intervals"] = intervals
     value["schedule"] = as_text(intervals)
     if not intervals:
