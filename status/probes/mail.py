@@ -134,11 +134,17 @@ def main():
 
         batch, new_last, remaining = pick_batch(uids, BATCH)
         items = []
+        failed = []
         for uid in batch:
             typ, d = M.uid("fetch", uid,
                            "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])")
-            if typ != "OK" or not d or not isinstance(d[0], tuple):
+            if typ != "OK":
+                # a tagged NO is the server declining this fetch, not the mail vanishing:
+                # advancing the cursor past it loses the message forever (t1295)
+                failed.append(int(uid))
                 continue
+            if not d or not isinstance(d[0], tuple):
+                continue    # expunged since the search — gone for good, safe to pass over
             msg = email.message_from_bytes(d[0][1])
             frm, subj = hdr(msg.get("From")), hdr(msg.get("Subject"))
             addr = (re.search(r"[\w.+-]+@[\w.-]+", frm) or [""])[0] if "@" in frm else ""
@@ -149,6 +155,12 @@ def main():
                           "subject": subj[:120],
                           "kind": "важливе" if important else ("шум" if noise else "звичайне")})
         M.logout()
+
+        if failed:
+            # everything above the first failure resurfaces next run; a message read twice
+            # beats one never reported (t1295). The search already filtered to > last_uid,
+            # so the cap never moves the cursor backwards.
+            new_last = max(last_uid, min(failed) - 1)
 
         if batch:
             STATE.parent.mkdir(parents=True, exist_ok=True)
@@ -163,6 +175,10 @@ def main():
         noise_n = len(items) - len(imp) - len(ord_)
 
         if not items:
+            if failed:
+                out(ok=False, severity="warn",
+                    text=f"Пошта: сервер не віддав {len(failed)} нових листів — "
+                         f"спробую наступного разу")
             out(ok=True, severity="quiet", value={"total": 0},
                 text="Пошта: нічого нового")
 

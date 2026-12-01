@@ -163,6 +163,79 @@ def test_missing_stored_uidvalidity_does_not_reset(monkeypatch, tmp_path, capsys
         "the cursor was reset without evidence of a new epoch"
 
 
+# --- t1295: a failed UID FETCH must not advance the cursor past unseen mail ------------------
+
+class _FlakyIMAP:
+    """Three new messages (UIDs 10-12); the fetch of `bad` UIDs answers a tagged NO —
+    imaplib surfaces a transient server refusal that way, without raising."""
+    bad = {b"11"}
+    expunge = set()
+
+    def __init__(self, host, port, **kw): pass
+    def login(self, u, p): return "OK", [b""]
+    def select(self, box, readonly=False): return "OK", [b"3"]
+
+    def response(self, key):
+        return (key, [b"222"]) if key == "UIDVALIDITY" else (key, [None])
+
+    def logout(self): return "BYE", [b""]
+
+    def uid(self, cmd, *args):
+        if cmd == "search":
+            return "OK", [b"10 11 12"]
+        if cmd == "fetch":
+            uid = args[0]
+            if uid in self.bad:
+                return "NO", [b"[UNAVAILABLE] Temporary failure"]
+            if uid in self.expunge:
+                return "OK", [b")"]              # expunged since the search
+            return "OK", [(uid + b" (BODY[HEADER]", HDR)]
+        return "OK", [b""]
+
+
+def _run_flaky(monkeypatch, tmp_path, capsys, imap_cls):
+    state = tmp_path / "mail.json"
+    state.write_text('{"last_uid": 9, "uidvalidity": 222}')
+    monkeypatch.setattr(mail.imaplib, "IMAP4_SSL", lambda h, p, **kw: imap_cls(h, p, **kw))
+    monkeypatch.setattr(mail, "env", lambda: {"GMAIL_USER": "u", "GMAIL_APP_PASSWORD": "p"})
+    monkeypatch.setattr(mail, "STATE", state)
+    monkeypatch.setattr(mail, "RULES", tmp_path / "rules.json")
+    with pytest.raises(SystemExit):
+        mail.main()
+    return json.loads(state.read_text()), json.loads(capsys.readouterr().out)
+
+
+def test_a_failed_fetch_keeps_the_cursor_below_it(monkeypatch, tmp_path, capsys):
+    """TC1: the NO on UID 11 must leave last_uid at 10, so 11 resurfaces next run
+    instead of falling below the `> last_uid` filter forever."""
+    saved, said = _run_flaky(monkeypatch, tmp_path, capsys, _FlakyIMAP)
+    assert saved["last_uid"] == 10, "the cursor advanced past a mail that was never read"
+    assert said["value"]["total"] == 2            # the two read messages still reported
+
+
+def test_a_fully_failed_batch_is_a_warning_not_nothing_new(monkeypatch, tmp_path, capsys):
+    """TC2: every fetch failing must not advance the cursor and must not read as a
+    quiet «нічого нового»."""
+    class AllBad(_FlakyIMAP):
+        bad = {b"10", b"11", b"12"}
+
+    saved, said = _run_flaky(monkeypatch, tmp_path, capsys, AllBad)
+    assert saved["last_uid"] == 9
+    assert said["severity"] == "warn"
+    assert "нічого нового" not in said.get("text", "")
+
+
+def test_an_expunged_message_still_advances_the_cursor(monkeypatch, tmp_path, capsys):
+    """TC3: OK with non-tuple data is a message gone for good — passing over it is right."""
+    class AllGone(_FlakyIMAP):
+        bad = set()
+        expunge = {b"10", b"11", b"12"}
+
+    saved, said = _run_flaky(monkeypatch, tmp_path, capsys, AllGone)
+    assert saved["last_uid"] == 12
+    assert "нічого нового" in said.get("text", "")
+
+
 # --- t1288: the probe must read the keys the committed config defines ------------------------
 
 def _reload_with_conf(monkeypatch, overrides):
