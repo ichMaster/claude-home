@@ -181,3 +181,49 @@ def test_ny_weekly_is_unchanged_outside_the_mismatch():
     evs = cal.events(NY_ICS, lo, hi)
     assert len(evs) == 1
     assert evs[0]["start"].astimezone(TZ).strftime("%H:%M") == "16:00"
+
+
+# --- t1296: noos_blocks must honour the booked end, not assume one hour ---
+
+import types
+
+
+def _with_store(monkeypatch, events):
+    """Serve noos_blocks a fake task store holding one open task with these events."""
+    mod = types.ModuleType("store")
+    mod.state = lambda: {"t1": {"status": "open", "title": "Акваріум", "events": events}}
+    monkeypatch.setitem(sys.modules, "store", mod)
+
+
+def test_an_allday_block_is_still_listed_in_the_afternoon(monkeypatch):
+    """TC1: a date-only link spans its whole day, not 00:00-01:00."""
+    _with_store(monkeypatch, [{"start": "2026-12-02", "end": "2026-12-03"}])
+    lo = datetime(2026, 12, 2, 11, 0, tzinfo=TZ)
+    hi = datetime(2026, 12, 3, 23, 59, tzinfo=TZ)
+    assert [e["summary"] for e in cal.noos_blocks(lo, hi)] == ["Акваріум"]
+
+
+def test_an_ongoing_timed_block_is_listed_past_its_first_hour(monkeypatch):
+    """TC2: a 10:00-13:00 block queried at 11:30 is still running."""
+    _with_store(monkeypatch, [{"start": "2026-12-02T10:00:00+02:00",
+                               "end": "2026-12-02T13:00:00+02:00"}])
+    lo = datetime(2026, 12, 2, 11, 30, tzinfo=TZ)
+    hi = datetime(2026, 12, 3, 23, 59, tzinfo=TZ)
+    assert len(cal.noos_blocks(lo, hi)) == 1
+
+
+def test_a_link_without_an_end_keeps_the_hour_window(monkeypatch):
+    """TC3: missing end falls back to the old one-hour window for a timed block."""
+    _with_store(monkeypatch, [{"start": "2026-12-02T10:00:00+02:00"}])
+    hi = datetime(2026, 12, 3, 23, 59, tzinfo=TZ)
+    assert len(cal.noos_blocks(datetime(2026, 12, 2, 10, 30, tzinfo=TZ), hi)) == 1
+    assert cal.noos_blocks(datetime(2026, 12, 2, 11, 30, tzinfo=TZ), hi) == []
+
+
+def test_a_finished_block_is_not_listed(monkeypatch):
+    """TC4: honouring the end must not resurrect the past."""
+    _with_store(monkeypatch, [{"start": "2026-12-02T08:00:00+02:00",
+                               "end": "2026-12-02T09:00:00+02:00"}])
+    lo = datetime(2026, 12, 2, 11, 30, tzinfo=TZ)
+    hi = datetime(2026, 12, 3, 23, 59, tzinfo=TZ)
+    assert cal.noos_blocks(lo, hi) == []

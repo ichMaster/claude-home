@@ -195,7 +195,17 @@ def noos_blocks(lo, hi):
             if start.tzinfo is None:
                 start = start.replace(tzinfo=TZ)
             allday = len(e["start"]) <= 10
-            if start + timedelta(hours=1) > lo and start < hi:
+            # the booked end decides the overlap — assuming an hour hid every all-day
+            # mirror after 01:00 and every running block past its first hour (t1296)
+            try:
+                end = datetime.fromisoformat(e["end"])
+                if end.tzinfo is None:
+                    end = end.replace(tzinfo=TZ)
+            except Exception:
+                end = None
+            if end is None or end <= start:
+                end = start + (timedelta(days=1) if allday else timedelta(hours=1))
+            if end > lo and start < hi:
                 items.append({"start": start, "allday": allday, "cal": "Noos",
                               "summary": t["title"], "loc": ""})
     return items
