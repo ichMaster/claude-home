@@ -408,3 +408,37 @@ def test_report_failure_survives_a_missing_astro2_block(monkeypatch):
     mood2.report_failure("читання не склалось")          # must not raise
     assert calls, "notify.sh мусить бути викликаний і без блоку astro2"
     assert "читання не склалось" in calls[0][-1]
+
+
+# --- t1302: systemd's SIGTERM must land in report_failure, not kill the run silently -------
+
+def test_sigterm_during_run_is_reported_not_silent(monkeypatch):
+    """TC1+TC2 — the unit timeout arrives as SIGTERM mid-stage; main() must turn it
+    into a reported failure. The guard assertion keeps a regression from killing
+    pytest itself: with no handler installed the test fails there, loudly."""
+    import os
+    import signal
+
+    said = []
+    old = signal.getsignal(signal.SIGTERM)
+
+    def fake_run(day, dry_run=False, note=None):
+        h = signal.getsignal(signal.SIGTERM)
+        assert callable(h) and h not in (signal.SIG_DFL, signal.SIG_IGN), \
+            "main() не поставив обробник SIGTERM"
+        os.kill(os.getpid(), signal.SIGTERM)     # systemd's kill, delivered to self
+        return {}                                 # never reached: the handler raises
+
+    try:
+        monkeypatch.setattr(mood2, "require_config", lambda: None)
+        monkeypatch.setattr(mood2, "run", fake_run)
+        monkeypatch.setattr(mood2, "report_failure", lambda text: said.append(text))
+        monkeypatch.setattr(sys, "argv", ["mood2.py", "--day", DAY.isoformat(), "--send"])
+        code = mood2.main()
+    finally:
+        signal.signal(signal.SIGTERM, old)
+
+    assert code == 6
+    # "Terminated" specifically: the guard assertion above also lands in the generic
+    # net, and a message merely saying «впало» would read a missing handler as green
+    assert said and "Terminated" in said[0] and "Ранкове читання впало" in said[0]

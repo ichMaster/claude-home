@@ -33,6 +33,7 @@ import argparse
 import hashlib
 import json
 import re
+import signal
 import subprocess
 import sys
 from datetime import date, datetime
@@ -87,6 +88,17 @@ class Undelivered(RuntimeError):
     """The reading was built but Telegram did not take it — notify.sh's exit code is the
     delivery verdict (t1121), and dropping it left the 08:15 timer green while nothing
     arrived (t1172)."""
+
+
+class Terminated(RuntimeError):
+    """SIGTERM — systemd's TimeoutStartSec kill — turned into an exception. The default
+    action kills Python below every except branch, so the 08:15 run could still die with
+    no report when its stage retries outlasted the unit's 1800 s: the one silent-morning
+    path t1160/t1200/t1281/t1286 left open (t1302)."""
+
+
+def _on_sigterm(signum, frame):
+    raise Terminated("обірвано сигналом — найпевніше, вичерпано час systemd-юніта")
 
 
 class StageFailed(RuntimeError):
@@ -1038,6 +1050,10 @@ def main() -> int:
     args = ap.parse_args()
 
     day = date.fromisoformat(args.day) if args.day else mood.today()
+    try:
+        signal.signal(signal.SIGTERM, _on_sigterm)   # the kill must reach the nets (t1302)
+    except ValueError:                               # not the main thread: leave the default
+        pass
     try:
         require_config()
         if args.facts:
