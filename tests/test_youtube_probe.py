@@ -129,3 +129,56 @@ def test_entries_plain_title_unchanged():
     e = yt.entries(plain)[0]
     assert e["title"] == "Просто назва"
     assert e["vid"] == "abc123DEF45"
+
+
+# --- t1304: the whole read-modify-write of STATE runs under locked(STATE) ------------------
+
+def test_main_holds_the_state_lock_across_the_read_modify_write(tmp_path, monkeypatch):
+    """TC1: the lock is taken before load_state and still held at the final write —
+    without it an overlapping --drain and poll keep only the later read's view."""
+    events = []
+
+    class RecLock:
+        def __init__(self, target):
+            events.append(("lock-new", Path(target).name))
+        def __enter__(self):
+            events.append(("lock-enter",))
+            return self
+        def __exit__(self, *a):
+            events.append(("lock-exit",))
+            return False
+
+    real_load = yt.load_state
+    state_file = tmp_path / "youtube.json"
+
+    def fake_conf(key, default=None):
+        if key == "probes.youtube.channels":
+            return [{"name": "тест", "id": "UC123"}]
+        return default
+
+    monkeypatch.setattr(yt, "STATE", state_file)
+    monkeypatch.setattr(yt, "conf", fake_conf)
+    monkeypatch.setattr(yt, "locked", RecLock)
+    monkeypatch.setattr(yt, "load_state",
+                        lambda f: (events.append(("read",)), real_load(f))[1])
+    monkeypatch.setattr(yt, "fetch", lambda url: "")
+    monkeypatch.setattr(yt, "entries", lambda xml: [])
+    monkeypatch.setattr(
+        yt, "atomic_write_text",
+        lambda target, text, encoding="utf-8":
+            (events.append(("write", Path(target).name)),
+             Path(target).write_text(text, encoding=encoding))[1])
+
+    try:
+        yt.main()
+    except SystemExit:
+        pass
+
+    assert ("lock-enter",) in events, "main() не бере замок стану"
+    enter = events.index(("lock-enter",))
+    assert ("read",) in events and events.index(("read",)) > enter, \
+        "стан читається до замка"
+    writes = [i for i, e in enumerate(events) if e[0] == "write" and e[1] == "youtube.json"]
+    assert writes, "стан не записано — тест не дійшов до кінця main()"
+    exits = [i for i, e in enumerate(events) if e == ("lock-exit",)]
+    assert not exits or min(exits) > max(writes), "замок відпущено до запису стану"

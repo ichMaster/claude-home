@@ -165,6 +165,13 @@ def main():
         out(ok=True, severity="info", value={"new": len(items), "items": items},
             text="\n".join(lines))
 
+    # one writer at a time: everything from here to the final save is one read-modify-write
+    # of STATE, and an overlapping --drain and poll kept only the later read's view —
+    # resurrecting drained videos into the next digest or wiping the poll's seen/pending
+    # (t1304). Held to process exit on purpose: out() leaves through sys.exit, and the
+    # flock dies with the process, so it can never stay stuck.
+    lock = locked(STATE)
+    lock.__enter__()
     state = load_state(STATE)
     pending = state.get("pending", [])
 
