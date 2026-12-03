@@ -140,7 +140,9 @@ def events(ics, lo, hi):
         loc = (fields.get("LOCATION") or ("", ""))[1]
         sp, sv = fields["DTSTART"]
         start, allday = parse_dt(sv, sp)
-        dur = timedelta(hours=1)
+        # RFC 5545 §3.6.1: with no DTEND an all-day event lasts one day — the one-hour
+        # default made it vanish after 01:00, the bug class t1296 fixed in noos_blocks (t1299)
+        dur = timedelta(days=1) if allday else timedelta(hours=1)
         if "DTEND" in fields:
             ep, ev = fields["DTEND"]
             end, _ = parse_dt(ev, ep)
@@ -211,6 +213,16 @@ def noos_blocks(lo, hi):
     return items
 
 
+def day_word(d, today):
+    """The spoken day label: today, tomorrow, or the start date — a block that began
+    days ago and is still running must not read «завтра» (t1300)."""
+    if d == today:
+        return "сьогодні"
+    if d == today + timedelta(days=1):
+        return "завтра"
+    return d.strftime("%d.%m")
+
+
 def main():
     """The probe itself — guarded so tests can import the parser without running it (t1175)."""
     cals = env()
@@ -221,7 +233,7 @@ def main():
         mine = sorted(noos_blocks(now0, hi0), key=lambda e: e["start"])
         if mine:
             def lbl(e):
-                day = "сьогодні" if e["start"].date() == now0.date() else "завтра"
+                day = day_word(e["start"].date(), now0.date())
                 when = day if e["allday"] else f"{day} {e['start']:%H:%M}"
                 return f"  • {when} — {e['summary']} [Noos]"
             out(ok=True, severity="info",
@@ -252,8 +264,7 @@ def main():
 
     def label(e):
         s = e["start"]
-        day = "сьогодні" if s.date() == now.date() else (
-            "завтра" if s.date() == now.date() + timedelta(days=1) else s.strftime("%d.%m"))
+        day = day_word(s.date(), now.date())
         when = day if e["allday"] else f"{day} {s:%H:%M}"
         tail = f" ({e['loc']})" if e["loc"] else ""
         return f"  • {when} — {e['summary']}{tail}"

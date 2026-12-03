@@ -227,3 +227,59 @@ def test_a_finished_block_is_not_listed(monkeypatch):
     lo = datetime(2026, 12, 2, 11, 30, tzinfo=TZ)
     hi = datetime(2026, 12, 3, 23, 59, tzinfo=TZ)
     assert cal.noos_blocks(lo, hi) == []
+
+
+# --- t1299: an all-day VEVENT without DTEND lasts a day, not an hour ---
+
+NO_DTEND_ALLDAY_ICS = """BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:allday-nodtend@test
+DTSTART;VALUE=DATE:20261203
+SUMMARY:День народження
+END:VEVENT
+END:VCALENDAR
+"""
+
+NO_DTEND_TIMED_ICS = """BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:timed-nodtend@test
+DTSTART;TZID=Europe/Kyiv:20261203T100000
+SUMMARY:Дзвінок
+END:VEVENT
+END:VCALENDAR
+"""
+
+
+def test_a_dtend_less_allday_event_is_listed_in_the_afternoon():
+    """TC1: RFC 5545 gives a VALUE=DATE event with no DTEND one full day."""
+    lo = datetime(2026, 12, 3, 11, 0, tzinfo=TZ)
+    hi = datetime(2026, 12, 4, 23, 59, tzinfo=TZ)
+    evs = cal.events(NO_DTEND_ALLDAY_ICS, lo, hi)
+    assert [e["summary"] for e in evs] == ["День народження"]
+    assert evs[0]["allday"] is True
+
+
+def test_a_dtend_less_timed_event_keeps_the_hour_fallback():
+    """TC2: a timed event with no DTEND still defaults to one hour."""
+    hi = datetime(2026, 12, 4, 23, 59, tzinfo=TZ)
+    assert len(cal.events(NO_DTEND_TIMED_ICS,
+                          datetime(2026, 12, 3, 10, 30, tzinfo=TZ), hi)) == 1
+    assert cal.events(NO_DTEND_TIMED_ICS,
+                      datetime(2026, 12, 3, 11, 30, tzinfo=TZ), hi) == []
+
+
+# --- t1300: an ongoing multi-day Noos block must not be labelled «завтра» ---
+
+def test_day_word_for_an_ongoing_block_is_its_start_date():
+    """TC1: started five days ago, still running — the label is the date."""
+    from datetime import date
+    today = date(2026, 12, 3)
+    assert cal.day_word(date(2026, 11, 28), today) == "28.11"
+
+
+def test_day_word_today_and_tomorrow_are_unchanged():
+    """TC2: the two labels that were already right stay right."""
+    from datetime import date
+    today = date(2026, 12, 3)
+    assert cal.day_word(date(2026, 12, 3), today) == "сьогодні"
+    assert cal.day_word(date(2026, 12, 4), today) == "завтра"
