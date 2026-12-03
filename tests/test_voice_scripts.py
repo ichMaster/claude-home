@@ -27,3 +27,28 @@ def test_curl_has_max_time(script):
 @pytest.mark.parametrize("script", SCRIPTS)
 def test_script_parses(script):
     subprocess.run(["bash", "-n", str(ROOT / script)], check=True)
+
+
+# --- t1297: the default Deepgram model must be nova-3, never the banned nova-2 ---
+
+def resolved_default_model():
+    """Resolve dg_stt.sh's model expression exactly as bash would, with no
+    third argument and no DEEPGRAM_MODEL in the environment."""
+    text = (ROOT / "voice/dg_stt.sh").read_text()
+    m = re.search(r'model="([^"]+)"', text)
+    assert m, "dg_stt.sh: model assignment not found — did the script change shape?"
+    out = subprocess.run(
+        ["bash", "-c", f'unset DEEPGRAM_MODEL; model="{m.group(1)}"; echo "$model"'],
+        capture_output=True, text=True, check=True,
+    )
+    return out.stdout.strip()
+
+
+def test_dg_stt_defaults_to_nova3():
+    """TC1: with no argument and no env override, the model is nova-3."""
+    assert resolved_default_model() == "nova-3"
+
+
+def test_dg_stt_never_falls_back_to_nova2():
+    """TC2: the banned model must not appear as a fallback anywhere."""
+    assert "nova-2" not in (ROOT / "voice/dg_stt.sh").read_text()
