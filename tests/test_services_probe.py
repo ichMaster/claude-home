@@ -76,3 +76,20 @@ def test_healthy_docker_unchanged(tmp_path):
     assert data["ok"] is True
     assert data["severity"] == "info"
     assert data["value"]["containers"] == 2
+
+
+# --- t1298: 'inactive' contains 'active' — a stopped unit must not read healthy ---
+
+def test_inactive_units_are_reported_as_down(tmp_path):
+    """TC1: systemctl saying 'inactive' (exit 3) must warn for both units."""
+    _stub(tmp_path, "docker", "echo ''")
+    _stub(tmp_path, "tmux", "exit 0")
+    _stub(tmp_path, "systemctl", "echo inactive; exit 3")
+    out = _run(tmp_path)
+    assert out.returncode == 0, out.stderr
+    data = json.loads(out.stdout)
+    assert data["value"]["claude_home"] is False
+    assert data["value"]["memory_timer"] is False
+    assert data["severity"] == "warn"
+    assert "claude-home неактивний" in data["text"]
+    assert "таймер памʼяті зупинений" in data["text"]
