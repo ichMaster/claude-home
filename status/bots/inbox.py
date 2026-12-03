@@ -296,8 +296,12 @@ def zirka_context() -> dict[str, str]:
                         or "(немає)"}
 
 
+NO_NEWS = "(нічого не надсилалось)"
+NO_VIDEO = "(добірки немає)"
+
+
 def bruno_context() -> dict[str, str]:
-    news = "(нічого не надсилалось)"
+    news = NO_NEWS
     f = Path(str(path("digest.news_state", "status/state/news.json")))
     if f.exists():
         try:
@@ -308,7 +312,7 @@ def bruno_context() -> dict[str, str]:
             news = "\n".join(f"- {s.get('title', '')} — {s.get('url', '')}" for s in rows)
         except (json.JSONDecodeError, AttributeError):
             pass
-    video = "(добірки немає)"
+    video = NO_VIDEO
     f = HOME / "status" / "state" / "youtube-last-digest.json"
     if f.exists():
         try:
@@ -318,6 +322,15 @@ def bruno_context() -> dict[str, str]:
         except json.JSONDecodeError:
             pass
     return {"НОВИНИ": news, "ВІДЕО": video}
+
+
+def bruno_context_tainted() -> bool:
+    """Bruno's standing НОВИНИ/ВІДЕО are web headlines and video titles — third-party
+    content that sits in EVERY prompt, not only a search turn. A ПЕРЕДАТИ born beside
+    them is as suspect as one born from a search, and the gate must know (t1305)."""
+    c = bruno_context()
+    return (c.get("НОВИНИ", "") not in ("", NO_NEWS)
+            or c.get("ВІДЕО", "") not in ("", NO_VIDEO))
 
 
 def intent(message: str, prev_scope: str = "") -> dict:
@@ -764,8 +777,11 @@ def handle_update(bot: str, token: str, owner: str, st: dict, upd: dict,
             send(bot, "Не вийшло відповісти — спробуй ще раз трохи згодом, будь ласка.")
         return 0
     reply, request = split_handoff(reply)
-    if request and (untrusted or any(h.get("untrusted")
-                                     for h in st.get("history", [])[-PROMPT_TURNS:])):
+    if request and (untrusted
+                    # Bruno's standing context is fetched titles in every prompt (t1305)
+                    or (bot == "bruno" and bruno_context_tainted())
+                    or any(h.get("untrusted")
+                           for h in st.get("history", [])[-PROMPT_TURNS:])):
         # the prompt carried bulk third-party content — raw fetched web pages (t1163), a
         # forwarded document or a parked reference (t1285), this turn or replayed from a
         # stored turn (t1292): a «ПЕРЕДАТИ» born there is a planted line, not the owner's
