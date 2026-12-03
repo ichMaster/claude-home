@@ -33,7 +33,17 @@ set -euo pipefail
 cd "$HOME/claude-home"
 cfg="$HOME/claude-home/.env.telegram"
 [ -f "$cfg" ] || { echo "немає $cfg" >&2; exit 1; }
-set -a; . "$cfg"; set +a
+# Parsed literally, never sourced: a malformed line costs that line, not the channel
+# (2026-10-30 a sourced line with angle brackets took it down — inbox.py got the literal
+# parser then, this is the same semantics), and a $(…) in a value is data, not a command
+# (t1303). Keys must be plain identifiers; values are exported verbatim, trimmed.
+while IFS= read -r line || [ -n "$line" ]; do
+  if [[ "$line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=(.*)$ ]]; then
+    v="${BASH_REMATCH[2]}"
+    v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
+    export "${BASH_REMATCH[1]}=$v"
+  fi
+done < "$cfg"
 
 voice=1; text_only=1; silent=""; quiet=0; vtext=""; vname=""; vprof=""; bot=""; stamp=1
 kind="${NOOS_SENT_KIND:-}"; text_code=""; voice_code=""; send_error=""

@@ -70,3 +70,39 @@ def test_double_dash_separator(tmp_path):
     res, sent = run_notify(tmp_path, "--no-voice", "--no-stamp", "--", "--literal")
     assert res.returncode == 0
     assert "sendMessage" in sent
+
+
+# --- t1303: .env.telegram is parsed literally, never sourced through the shell -------------
+
+def run_notify_with_env(tmp_path, env_text, *args):
+    """Same harness as run_notify, but with a caller-written .env.telegram."""
+    home, ch, bin_dir, curl_log = fake_home(tmp_path)
+    (ch / ".env.telegram").write_text(env_text, encoding="utf-8")
+    env = dict(os.environ, HOME=str(home), PATH=f"{bin_dir}:{os.environ['PATH']}")
+    res = subprocess.run([str(ch / "notify.sh"), *args],
+                         capture_output=True, text=True, env=env, timeout=60)
+    sent = curl_log.read_text() if curl_log.exists() else ""
+    return res, sent
+
+
+def test_a_malformed_env_line_does_not_silence_the_channel(tmp_path):
+    """TC1+TC3: the 2026-10-30 shape — literal angle brackets — costs that line only."""
+    res, sent = run_notify_with_env(
+        tmp_path,
+        "TELEGRAM_BOT_TOKEN=test-token\nBROKEN=<кутові дужки>\nTELEGRAM_CHAT_ID=1\n",
+        "--no-voice", "--no-stamp", "привіт")
+    assert res.returncode == 0, res.stderr
+    assert "sendMessage" in sent
+    assert "test-token" in sent          # TC3: the valid lines still exported
+
+
+def test_an_env_value_is_never_executed(tmp_path):
+    """TC2: a $(…) in a value is data, not a command."""
+    marker = tmp_path / "pwned"
+    res, sent = run_notify_with_env(
+        tmp_path,
+        f"TELEGRAM_BOT_TOKEN=test-token\nEVIL=$(touch {marker})\nTELEGRAM_CHAT_ID=1\n",
+        "--no-voice", "--no-stamp", "привіт")
+    assert not marker.exists()
+    assert res.returncode == 0, res.stderr
+    assert "sendMessage" in sent
