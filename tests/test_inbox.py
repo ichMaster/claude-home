@@ -650,3 +650,25 @@ def test_handoff_from_a_forwarded_post_is_dropped(monkeypatch, bot_env, marker):
     m["message"].update(marker)
     assert inbox.handle_update("bruno", "t", "42", {}, m) == 1
     assert handed == [], "ПЕРЕДАТИ з пересланого поста пішло в головний чат"
+
+
+# --- t1301: the v2 reading reaches Zirka without ОСНОВА and without audit markers ---------
+
+def test_zirka_context_strips_osnova_and_markers(monkeypatch, tmp_path):
+    """t1301 TC1+TC2 — the context must carry the spoken head only: no [pN] marks,
+    nothing of the audit block; the words of the reading itself stay intact."""
+    today = date.today().isoformat()
+    reading = ("ДЕНЬ\nДоба рівна. [p1]\nПРОГНОЗ\nзранку — тихо [p2,w1]\n"
+               "ОСНОВА\np1 ☽ 5°♐ ☍ ♅ 5°♊ вага 4 10:00-14:00")
+    _paths(monkeypatch, tmp_path,
+           v1=json.dumps({"day": today, "summary": "",
+                          "biorhythms": "Ф+10", "bio_conclusion": "норм"},
+                         ensure_ascii=False),
+           v2=json.dumps({"day": today, "reading": reading}, ensure_ascii=False))
+    ctx = inbox.zirka_context()
+    assert "Доба рівна" in ctx["ПРОГНОЗ"]          # TC2: the head survives
+    assert "зранку — тихо" in ctx["ПРОГНОЗ"]
+    assert "[p1]" not in ctx["ПРОГНОЗ"]            # TC1: no audit markers
+    assert "[p2,w1]" not in ctx["ПРОГНОЗ"]
+    assert "ОСНОВА" not in ctx["ПРОГНОЗ"]          # TC1: no audit block
+    assert "вага 4" not in ctx["ПРОГНОЗ"]

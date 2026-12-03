@@ -252,6 +252,17 @@ def read_document(token: str, doc: dict) -> str:
     return text
 
 
+# mood2.MARK, duplicated the way status/probes/mood.py duplicates it (t1284): the inbox
+# must stay importable without the pipeline. The reading in mood-v2.json is the raw stage
+# output; ОСНОВА and the [pN,wN] audit markers are never user-facing (t1154, t1301).
+MOOD_MARK = re.compile(r"[ \t]*\[[pw]\d+(?:[ \t]*,[ \t]*[pw]\d+)*\]")
+
+
+def spoken_reading(text: str) -> str:
+    head = str(text or "").split("ОСНОВА")[0]
+    return MOOD_MARK.sub("", head).strip()
+
+
 def zirka_context() -> dict[str, str]:
     # The reading Zirka actually sends is v2 since 2026-11-12 (noos-mood2.timer), and the
     # 08:20 bio run resets v1's summary to "" daily — reading only v1 here made her deny
@@ -269,7 +280,7 @@ def zirka_context() -> dict[str, str]:
         # as «Сьогоднішній прогноз», so a stale reading must read as "немає" — answering
         # from yesterday's text as today's is worse than admitting there is none (t1273).
         if d2.get("reading") and d2.get("day") == datetime.now().date().isoformat():
-            forecast = f"({d2.get('day', '')})\n{d2['reading']}"
+            forecast = f"({d2.get('day', '')})\n{spoken_reading(d2['reading'])}"
     except (OSError, json.JSONDecodeError):
         pass
     f = Path(str(path("astro.state", "status/state/mood.json")))
