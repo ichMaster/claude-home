@@ -758,10 +758,22 @@ def handle_update(bot: str, token: str, owner: str, st: dict, upd: dict,
         elif kind["kind"] == "recalc":
             # asked for from her own chat, so he does not have to reach a terminal to get
             # the day re-read (the owner, 2026-10-31). Started here, not by the model.
-            print(f"{bot}: просять перерахувати прогноз")
-            search = "Перерахунок: " + recompute_forecast(datetime.now().date())
+            if untrusted:
+                # «перерахуй» inside a forward or a document body is third-party text,
+                # not the owner's ask — no action from it (t1307)
+                print(f"{bot}: перерахунок з недовіреного вмісту відкинуто")
+                log_dropped(bot, "перерахунок з недовіреного вмісту", upd)
+            else:
+                print(f"{bot}: просять перерахувати прогноз")
+                search = "Перерахунок: " + recompute_forecast(datetime.now().date())
         elif kind["kind"] == "feedback":
-            record_feedback(text)
+            if untrusted:
+                # a forwarded first-person remark is someone else's day; writing it into
+                # mood-feedback.jsonl is the poisoning t1219 exists to prevent (t1307)
+                print(f"{bot}: відгук з недовіреного вмісту не записую")
+                log_dropped(bot, "відгук з недовіреного вмісту", upd)
+            else:
+                record_feedback(text)
     try:
         reply = answer(bot, st.get("history", []), text, search)
     except Exception as e:                                               # noqa: BLE001
@@ -790,7 +802,14 @@ def handle_update(bot: str, token: str, owner: str, st: dict, upd: dict,
         print(f"{bot}: ПЕРЕДАТИ з недовіреного вмісту відкинуто: {request[:120]}")
         log_dropped(bot, "ПЕРЕДАТИ з недовіреного вмісту", upd)
         request = ""
+    if not reply and request:
+        # the model emitted only the ПЕРЕДАТИ line — a routine deviation; the owner's clean
+        # request still deserves both legs of the designed flow (t1306)
+        reply = "Це через головний чат — передаю."
     if not reply:
+        # a wholly empty reply (or one whose planted ПЕРЕДАТИ died at the gate) is the same
+        # loss class as t1185/t1213: written down, never invisible (t1306)
+        log_dropped(bot, "порожня відповідь", upd)
         return 0
     # an untrusted turn is stored with its marker, so the taint survives into the turns
     # that will replay it (t1292)
