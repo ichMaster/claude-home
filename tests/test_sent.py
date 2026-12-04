@@ -226,7 +226,12 @@ def test_notify_sh_appends_to_the_log():
 SHIM = '''#!/bin/bash
 # a curl that answers the way the stubs say, including failing like a network does
 if [ -n "${STUB_FAIL:-}" ]; then echo "curl: stubbed network error" >&2; exit "$STUB_FAIL"; fi
-case "$*" in
+# t1309: the URL (with the method name) now arrives as a --config on stdin, not in argv
+cfg=""
+for a in "$@"; do
+  if [ "$a" = "--config" ] || [ "$a" = "-K" ]; then cfg=$(cat); fi
+done
+case "$* $cfg" in
   *sendVoice*) [ -n "${STUB_VOICE_FAIL:-}" ] && { echo "curl: boom" >&2; exit "$STUB_VOICE_FAIL"; }
                printf '%s' "${STUB_VOICE_CODE:-200}" ;;
   *) [ -n "${STUB_TEXT_FAIL:-}" ] && { echo "curl: boom" >&2; exit "$STUB_TEXT_FAIL"; }

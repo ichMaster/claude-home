@@ -52,3 +52,15 @@ def test_dg_stt_defaults_to_nova3():
 def test_dg_stt_never_falls_back_to_nova2():
     """TC2: the banned model must not appear as a fallback anywhere."""
     assert "nova-2" not in (ROOT / "voice/dg_stt.sh").read_text()
+
+
+# --- t1309: API keys never sit in curl's argv -------------------------------------------------
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_no_secret_in_curl_argv(script):
+    """The key goes through `--config -` on stdin; a `-H` with the key, or a key variable
+    anywhere in the command line, is visible in /proc for the whole call."""
+    for cmd in curl_commands((ROOT / script).read_text()):
+        head = cmd.split("<<<")[0]      # the here-string is stdin, not argv
+        assert not re.search(r"(ELEVENLABS_API_KEY|DEEPGRAM_API_KEY)", head), \
+            f"{script}: ключ в argv curl: {head}"

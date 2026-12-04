@@ -129,8 +129,11 @@ sys.stdout.write("\0".join(out))')
 for part in "${parts[@]}"; do
   [ -z "$part" ] && continue
   set +e
-  code=$(curl -sS -m 25 -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
-    -d "chat_id=${TELEGRAM_CHAT_ID}" $silent --data-urlencode "text=$part" -o /dev/null -w '%{http_code}')
+  # the token travels on stdin (--config), never in argv: /proc/<pid>/cmdline is
+  # world-readable for the whole call (t1309)
+  code=$(curl -sS -m 25 -X POST --config - \
+    -d "chat_id=${TELEGRAM_CHAT_ID}" $silent --data-urlencode "text=$part" -o /dev/null -w '%{http_code}' \
+    <<< "url = \"https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage\"")
   rc=$?
   set -e
   if [ "$rc" != 0 ]; then code="0"; send_error="curl $rc (текст)"; fi
@@ -222,8 +225,9 @@ fi
 vsilent=()
 if [ "$quiet" = 1 ]; then vsilent=(-F disable_notification=true); fi
 set +e
-voice_code=$(curl -sS -m 60 -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendVoice" \
-  -F "chat_id=${TELEGRAM_CHAT_ID}" -F "voice=@${ogg}" "${vsilent[@]}" -o /dev/null -w '%{http_code}')
+voice_code=$(curl -sS -m 60 -X POST --config - \
+  -F "chat_id=${TELEGRAM_CHAT_ID}" -F "voice=@${ogg}" "${vsilent[@]}" -o /dev/null -w '%{http_code}' \
+  <<< "url = \"https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendVoice\"")
 rc=$?
 set -e
 if [ "$rc" != 0 ]; then

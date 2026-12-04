@@ -8,9 +8,11 @@ set -euo pipefail
 cd "$HOME/claude-home"
 set -a; . "$HOME/claude-home/.env.telegram"; set +a
 API="https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}"
+# the token travels on stdin (--config), never in argv — /proc is world-readable (t1309)
+tg() { curl -sS -m 20 -X POST --config - "${@:2}" <<< "url = \"$API/$1\""; }
 
 if [ "${1:-}" = "--remove" ]; then
-  curl -sS -m 20 -X POST "$API/deleteMyCommands" | head -c 200; echo; exit 0
+  tg deleteMyCommands | head -c 200; echo; exit 0
 fi
 
 read -r -d '' COMMANDS <<'JSON' || true
@@ -46,16 +48,13 @@ read -r -d '' COMMANDS <<'JSON' || true
 JSON
 
 # globally (all private chats)
-curl -sS -m 20 -X POST "$API/setMyCommands" \
-  -H "Content-Type: application/json" \
+tg setMyCommands -H "Content-Type: application/json" \
   -d "{\"commands\": $COMMANDS}" | head -c 200; echo
 
 # and for this chat specifically — clients pick that list up faster than the cache
-curl -sS -m 20 -X POST "$API/setMyCommands" \
-  -H "Content-Type: application/json" \
+tg setMyCommands -H "Content-Type: application/json" \
   -d "{\"commands\": $COMMANDS, \"scope\": {\"type\": \"chat\", \"chat_id\": ${TELEGRAM_CHAT_ID}}}" | head -c 200; echo
 
 # menu button instead of the web-app tab
-curl -sS -m 20 -X POST "$API/setChatMenuButton" \
-  -H "Content-Type: application/json" \
+tg setChatMenuButton -H "Content-Type: application/json" \
   -d "{\"chat_id\": ${TELEGRAM_CHAT_ID}, \"menu_button\": {\"type\": \"commands\"}}" | head -c 200; echo

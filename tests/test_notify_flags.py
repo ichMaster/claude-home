@@ -28,6 +28,12 @@ def fake_home(tmp_path):
     curl = bin_dir / "curl"
     curl.write_text("#!/usr/bin/env bash\n"
                     f"echo \"$@\" >> {curl_log}\n"
+                    # t1309: the secret-bearing config arrives on stdin, log it apart
+                    "for a in \"$@\"; do\n"
+                    "  if [ \"$a\" = \"--config\" ] || [ \"$a\" = \"-K\" ]; then\n"
+                    f"    echo \"CONFIG: $(cat)\" >> {curl_log}\n"
+                    "  fi\n"
+                    "done\n"
                     "echo 200\n")
     curl.chmod(curl.stat().st_mode | stat.S_IXUSR)
     return home, ch, bin_dir, curl_log
@@ -106,3 +112,18 @@ def test_an_env_value_is_never_executed(tmp_path):
     assert not marker.exists()
     assert res.returncode == 0, res.stderr
     assert "sendMessage" in sent
+
+
+# --- t1309: the bot token never sits in curl's argv ------------------------------------------
+
+def test_token_is_not_in_curl_argv(tmp_path):
+    """TC1: the send still works, but the token travels in the --config stdin — argv is
+    world-readable through /proc on every box without hidepid."""
+    res, sent = run_notify(tmp_path, "--no-voice", "--no-stamp", "привіт")
+    assert res.returncode == 0, res.stderr
+    argv = [l for l in sent.splitlines() if not l.startswith("CONFIG: ")]
+    cfg = [l for l in sent.splitlines() if l.startswith("CONFIG: ")]
+    assert argv, "curl не викликався"
+    assert all("test-token" not in l for l in argv), "токен видно в argv curl"
+    assert any("test-token" in l and "sendMessage" in l for l in cfg), \
+        "токен не доїхав через --config"

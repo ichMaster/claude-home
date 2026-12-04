@@ -14,11 +14,13 @@ else
   src="$f"
 fi
 trap 'rm -f "$padded"' EXIT
+# the key travels on stdin (--config), never in argv — /proc is world-readable (t1309)
 resp=$(curl -sS --connect-timeout 10 --max-time 120 -X POST \
   "https://api.deepgram.com/v1/listen?model=${model}&language=${lang}&smart_format=true&punctuate=true" \
-  -H "Authorization: Token ${DEEPGRAM_API_KEY}" \
+  --config - \
   -H 'Content-Type: audio/ogg' \
-  --data-binary @"$src")
+  --data-binary @"$src" \
+  <<< "header = \"Authorization: Token ${DEEPGRAM_API_KEY}\"")
 txt=$(python3 -c '
 import json,sys
 d=json.loads(sys.stdin.read())
