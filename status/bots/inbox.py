@@ -662,8 +662,14 @@ def handle_update(bot: str, token: str, owner: str, st: dict, upd: dict,
                   dry_run: bool = False) -> int:
     """One update → zero or one answered message. Mutates st (offset is advanced by the
     caller); returns 1 when the message was answered."""
-    msg = upd.get("message") or upd.get("edited_message")
+    msg = upd.get("message")
     if not msg:
+        if upd.get("edited_message"):
+            # an edit arrives with a fresh update_id, so the offset dedup never sees it:
+            # treated as a new message it replayed every side effect — a duplicate
+            # feedback line, a re-parked reference, a recalc re-launch. The original was
+            # already answered; the edit is logged, never replayed (t1312)
+            log_dropped(bot, "редагування повідомлення", upd)
         return 0
     if str(msg.get("chat", {}).get("id")) != owner:
         log_dropped(bot, "чужий чат", upd)

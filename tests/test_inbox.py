@@ -796,3 +796,32 @@ def test_owner_feedback_is_still_recorded(monkeypatch, bot_env):
     assert inbox.handle_update("zirka", "t", "42", {},
                                upd(1, text="сьогодні було спокійніше, ніж ти казав")) == 1
     assert recorded == ["сьогодні було спокійніше, ніж ти казав"]
+
+
+# --- t1312: an edited message must not replay the pipeline ----------------------------------
+
+def test_edited_message_is_dropped_not_replayed(monkeypatch, bot_env):
+    """An edit arrives with a fresh update_id, so the offset dedup never sees it: replaying
+    it appended a duplicate feedback line, re-parked a reference and re-launched the recalc
+    pipeline. The original was already answered — the edit is logged, never replayed."""
+    recorded, sent = [], []
+    monkeypatch.setattr(inbox, "record_feedback", lambda *a, **k: recorded.append(a))
+    monkeypatch.setattr(inbox, "zirka_kind", lambda *a, **k: {"kind": "feedback"})
+    monkeypatch.setattr(inbox, "send", lambda *a, **k: sent.append(a) or True)
+    edit = {"update_id": 9, "edited_message": {
+        "chat": {"id": 42}, "from": {"id": 42}, "message_id": 5,
+        "text": "сьогодні було краще ніж ти казав"}}
+
+    n = inbox.handle_update("zirka", "t", "42", {}, edit)
+
+    assert n == 0
+    assert not recorded, "an edit must not append a second calibration line"
+    assert not sent, "an edit must not be answered a second time"
+    dropped = (bot_env / "dropped.jsonl").read_text(encoding="utf-8")
+    assert "редагування" in dropped, "the drop is logged, not silent"
+
+
+def test_a_plain_new_message_is_still_answered(monkeypatch, bot_env):
+    """t1312 TC3 — the edited_message gate must not touch the ordinary path."""
+    n = inbox.handle_update("zirka", "t", "42", {}, upd(1, text="привіт"))
+    assert n == 1
