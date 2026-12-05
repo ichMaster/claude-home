@@ -442,3 +442,32 @@ def test_sigterm_during_run_is_reported_not_silent(monkeypatch):
     # "Terminated" specifically: the guard assertion above also lands in the generic
     # net, and a message merely saying «впало» would read a missing handler as green
     assert said and "Terminated" in said[0] and "Ранкове читання впало" in said[0]
+
+
+# --- t1314 — save_state must write mood-v2.json atomically -----------------------------------
+
+def test_save_state_is_atomic(tmp_path, monkeypatch):
+    """A SIGTERM mid-write (t1302 plans for one) or a reader on the 2-minute inbox timer
+    used to see a truncated mood-v2.json; both consumers read that as «no v2» and fell back
+    to the empty v1 summary. The state must go through a temp file + os.replace."""
+    target = tmp_path / "mood-v2.json"
+    monkeypatch.setattr(mood2, "state_path", lambda key: target)
+    mood2.save_state(date(2026, 12, 4), {"день": "старе читання"})
+
+    seen = []
+    import os as _os
+    orig = _os.replace
+
+    def spying_replace(src, dst):
+        # at the rename, the target must still hold the previous valid state
+        if str(dst) == str(target):
+            seen.append(json.loads(target.read_text(encoding="utf-8")))
+        return orig(src, dst)
+
+    monkeypatch.setattr(_os, "replace", spying_replace)
+    mood2.save_state(date(2026, 12, 5), {"день": "нове читання"})
+
+    assert seen, "save_state must write via a temp file + os.replace, not in place"
+    assert seen[0]["day"] == "2026-12-04", "the old state must stay whole until the rename"
+    got = json.loads(target.read_text(encoding="utf-8"))
+    assert got["day"] == "2026-12-05" and got["stages"]["день"] == "нове читання"

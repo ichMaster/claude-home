@@ -333,3 +333,31 @@ def test_an_all_unusable_answer_is_not_cached(monkeypatch, tmp_path):
     assert mood2.wide_entries(DAY) == UNUSABLE
     assert mood2.wide_entries(DAY) == ENTRIES
     assert calls == ["wide", "wide"], "the unusable answer must not come back from cache"
+
+
+# --- t1311: a year-crossing period arrives inverted and must not vanish ---------------------
+# wide.md dates both ends of a month entry with the month header's year, so his December
+# span ending in January extracts as from=2026-12-25, to=2026-01-05 — and an inverted pair
+# used to fail the containment check for every possible day with nothing in `dropped`.
+
+def test_a_year_crossing_period_reaches_december_and_january():
+    span = {"scope": "місяць", "kind": "period", "from": "2026-12-25", "to": "2026-01-05",
+            "weight": 3, "bodies": "Марс", "meaning": "Злам року.", "natal": None}
+    out = mood2.wide_relevant([span], date(2026, 12, 28), cap=3)
+    assert [e["bodies"] for e in out["period"]] == ["Марс"]
+    assert out["period"][0]["to"] == "2027-01-05", "the end belongs to the next year"
+    assert not out["dropped"]
+
+    out = mood2.wide_relevant([span], date(2027, 1, 2), cap=3)
+    assert [e["bodies"] for e in out["period"]] == ["Марс"], "the January tail is covered too"
+
+    out = mood2.wide_relevant([span], date(2026, 11, 30), cap=3)
+    assert out["period"] == [] and not out["dropped"], "a day outside simply is not covered"
+
+
+def test_an_unrepairable_inverted_period_is_reported_not_lost():
+    bad = {"scope": "місяць", "kind": "period", "from": "2026-12-25", "to": "2024-03-01",
+           "weight": 3, "bodies": "Хаос", "meaning": "Переплутано.", "natal": None}
+    out = mood2.wide_relevant([bad], date(2026, 12, 28), cap=3)
+    assert out["period"] == []
+    assert any("Хаос" in d for d in out["dropped"]), "never silently thrown away (t1156)"

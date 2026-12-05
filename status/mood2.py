@@ -404,7 +404,22 @@ def wide_relevant(entries, day: date, cap: int | None = None) -> dict:
         elif kind == "period":
             if frm is None or to is None:
                 dropped.append(f"межі періоду не читаються: {label}")
-            elif frm <= day <= to:
+                continue
+            if to < frm:
+                # a December span ending in January arrives inverted: wide.md dates both
+                # ends with the month header's year, so the end belongs to the next year.
+                # An inverted pair used to fail containment for every possible day and
+                # vanish with nothing in `dropped` (t1311)
+                try:
+                    bumped = to.replace(year=to.year + 1)
+                except ValueError:                       # 29 February
+                    bumped = to.replace(year=to.year + 1, day=28)
+                if bumped < frm:
+                    dropped.append(f"межі періоду переплутані: {label}")
+                    continue
+                to = bumped
+                entry = dict(entry, to=to.isoformat())
+            if frm <= day <= to:
                 periods.append(entry)
         else:
             dropped.append(f"невідомий вид «{kind}»: {label}")
@@ -986,7 +1001,9 @@ def save_state(day: date, parts: dict[str, str]) -> None:
     """What a probe or the panel would show without paying for the reading again."""
     f = state_path("state")
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(
+    # atomic: the probe and Zirka's context poll this file on their own timers, and a
+    # torn read fell back to the empty v1 summary until the next morning (t1314)
+    atomic_write_text(f, json.dumps(
         {"day": day.isoformat(),
          "stages": parts,
          "reading": parts.get(stages()[-1], ""),
