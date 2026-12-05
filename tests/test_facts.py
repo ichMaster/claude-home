@@ -189,3 +189,33 @@ def test_prompt_survives_one_malformed_file(tmp_path, monkeypatch):
         "---\npin: напевно\n---\nщось\n", encoding="utf-8")
     monkeypatch.setattr(mod, "DIR", tmp_path)
     assert "власник любить каву" in mod.prompt()
+
+
+# --- t1313 — one undecodable fact file must not empty the store -------------------------
+
+def test_load_skips_an_undecodable_file(tmp_path, monkeypatch, capsys):
+    """t1313 TC1/TC3 — a non-UTF-8 file is skipped with a stderr warning naming it; the
+    good facts survive. Before the fix load() raised UnicodeDecodeError through every
+    command and start.sh booted the session with zero pinned facts."""
+    mod = memory_screen._facts_module()
+    (tmp_path / "good.md").write_text(
+        "---\npin: 2\ntags: \nadded: 2026-12-05\n---\nвласник любить каву\n",
+        encoding="utf-8")
+    (tmp_path / "broken.md").write_bytes(b"---\npin: 1\n---\n\xff\xfe\xd0 bad bytes\n")
+    monkeypatch.setattr(mod, "DIR", tmp_path)
+
+    facts = mod.load()
+
+    assert [f["id"] for f in facts] == ["good"]
+    assert "broken.md" in capsys.readouterr().err, "the skip must name the file"
+
+
+def test_prompt_survives_an_undecodable_file(tmp_path, monkeypatch):
+    """t1313 TC2 — the system prompt block keeps the good pinned facts."""
+    mod = memory_screen._facts_module()
+    (tmp_path / "good.md").write_text(
+        "---\npin: 2\ntags: \nadded: 2026-12-05\n---\nвласник любить каву\n",
+        encoding="utf-8")
+    (tmp_path / "broken.md").write_bytes(b"\xff\xfe\x00\x01")
+    monkeypatch.setattr(mod, "DIR", tmp_path)
+    assert "власник любить каву" in mod.prompt()

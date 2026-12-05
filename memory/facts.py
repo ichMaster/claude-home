@@ -43,7 +43,15 @@ def _pin(value, fname):
 def load():
     out = []
     for f in sorted(DIR.glob("*.md")):
-        raw = f.read_text(encoding="utf-8")
+        try:
+            raw = f.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            # one unreadable file must not empty the store — the same net _pin() is for a
+            # malformed value (t1264): start.sh discards stderr, so a raise here booted
+            # the next session with zero pinned facts and no notice (t1313)
+            print(f"факт {f.name}: не читається ({e.__class__.__name__}) — пропускаю",
+                  file=sys.stderr)
+            continue
         meta, _, body = raw.partition("\n---\n")
         head = {}
         for line in meta.strip().strip("-").splitlines():
