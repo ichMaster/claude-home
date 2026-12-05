@@ -80,7 +80,13 @@ def _run_restart(tmp_path, handoff_ok: bool):
         (vbin / "python").write_text('#!/bin/sh\nexit 1\n')
     for name in ("systemctl", "sleep"):
         (stub / name).write_text('#!/bin/sh\nexit 0\n')
-    (stub / "pgrep").write_text('#!/bin/sh\nexit 0\n')
+    # one pid per call: the session before the restart, then a different one after — the
+    # script compares them now instead of trusting a bare match (t1310)
+    cnt = home / "pgrep.cnt"
+    (stub / "pgrep").write_text(
+        '#!/bin/sh\n'
+        f'n=$(cat "{cnt}" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "{cnt}"\n'
+        'echo "$((100 + n))"\n')
     for f in list(stub.iterdir()) + [ch / "notify.sh", vbin / "python"]:
         f.chmod(0o755)
 

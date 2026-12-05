@@ -46,10 +46,19 @@ else
 fi
 
 sleep 3
-systemctl --user restart claude-home
+# the old process must be told apart from a new one: a bare pgrep after the restart
+# matched the never-restarted session just as well, so a failed restart was reported as
+# success — with .fresh still armed for the next unattended start (t1310)
+old_pid=$(pgrep -u "$USER" -of "claude --remote-control home" || true)
+if ! systemctl --user restart claude-home; then
+  rm -f "$HOME/claude-home/.fresh"
+  "$HOME/claude-home/notify.sh" "Перезапуск не вдався: systemctl restart повернув помилку, стара сесія лишилась як була. Глянь systemctl --user status claude-home. — Ноос"
+  exit 1
+fi
 sleep 30
 
-if pgrep -u "$USER" -f "claude --remote-control home" >/dev/null; then
+new_pid=$(pgrep -u "$USER" -of "claude --remote-control home" || true)
+if [ -n "$new_pid" ] && [ "$new_pid" != "$old_pid" ]; then
   facts=$("$HOME/claude-home/.venv-voice/bin/python" "$HOME/claude-home/memory/facts.py" list 2>/dev/null | tail -1)
   note=""
   if [ "$mode" = "--summary" ]; then
@@ -61,5 +70,7 @@ if pgrep -u "$USER" -f "claude --remote-control home" >/dev/null; then
   fi
   "$HOME/claude-home/notify.sh" $quiet "Сесія перезапущена $what.$note $facts — у системній підказці. — Ноос"
 else
+  rm -f "$HOME/claude-home/.fresh"
   "$HOME/claude-home/notify.sh" "Перезапуск не вдався: процес claude не піднявся. Глянь tmux attach -t claude. — Ноос"
+  exit 1
 fi
