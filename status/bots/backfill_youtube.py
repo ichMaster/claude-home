@@ -80,6 +80,29 @@ def load_archive() -> tuple[list[dict], set[str]]:
     return rows, have
 
 
+def merge_and_write(fetched: list[dict]) -> tuple[int, list[dict]]:
+    """Merge the crawl's entries into the archive, read-modify-write under the lock.
+
+    The crawl runs for minutes, and the youtube probe may append to the archive in that
+    window — merging into a pre-crawl snapshot rewrote the file without those rows, and
+    permanently, because the probe had already marked them seen (t1315; the t1191 lock
+    only covered the torn-write half of the race). So the archive is re-read inside the
+    lock, the same shape as the probe's own update_archive.
+    """
+    with locked(ARCHIVE):
+        rows, have = load_archive()
+        added = 0
+        for e in fetched:
+            if e["link"] not in have:
+                have.add(e["link"])
+                rows.append(e)
+                added += 1
+        rows.sort(key=lambda r: r.get("published", ""))
+        atomic_write_text(ARCHIVE, "".join(json.dumps(r, ensure_ascii=False) + "\n"
+                                           for r in rows[-20000:]))
+    return added, rows
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="наповнити архів підписок з RSS")
     ap.add_argument("--limit", type=int, help="скільки каналів узяти")
@@ -110,6 +133,7 @@ def main() -> int:
         except Exception as e:                                           # noqa: BLE001
             return name, [], str(e)
 
+    fetched = []
     added, failed, done = 0, 0, 0
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for name, found, err in pool.map(one, targets):
@@ -125,17 +149,12 @@ def main() -> int:
             for e in found:
                 if e["link"] not in have:
                     have.add(e["link"])
-                    rows.append(e)
+                    fetched.append(e)
                     added += 1
             if done % 50 == 0:
                 print(f"  {done}/{len(targets)} каналів, +{added} відео")
 
-    rows.sort(key=lambda r: r.get("published", ""))
-    # atomic + locked, like the probe's own archive write: a kill mid-write or a probe run
-    # landing during the crawl must not tear or clobber the file (t1191)
-    with locked(ARCHIVE):
-        atomic_write_text(ARCHIVE, "".join(json.dumps(r, ensure_ascii=False) + "\n"
-                                           for r in rows[-20000:]))
+    added, rows = merge_and_write(fetched)
     days = sorted(r.get("published", "")[:10] for r in rows if r.get("published"))
     print(f"\nдодано {added}, в архіві {len(rows)}, "
           f"період {days[0] if days else '?'} … {days[-1] if days else '?'}, "
