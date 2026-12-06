@@ -12,9 +12,17 @@ export NOOS_SENT_KIND="youtube-headless.sh"
 # allowlist of everything turns a prompt injection into command execution (t1186).
 # No cat/head/tail (they reach the .env files) and no Write/Edit: acceptEdits reopened
 # the same injection through a file a trusted session later obeys (t1207).
-exec claude -p "$(cat status/youtube-prompt.md)" \
+claude -p "$(cat status/youtube-prompt.md)" \
   --settings "$HOME/claude-home/status/digest-settings.json" \
   --allowedTools "Bash(./notify.sh:*)" \
                  "Bash(.venv-voice/bin/python status/probes/youtube.py:*)" \
                  "Bash(date:*)" \
   --disallowedTools "Write" "Edit" "MultiEdit" "NotebookEdit"
+status=$?
+# As `exec`, a session that died left only a systemd status nobody watches, and the day's
+# picks never arrived — worse here, because the session drains the probe first, so a death
+# between the drain and the notify also loses what accumulated (t1316).
+if [ "$status" -ne 0 ]; then
+  ./notify.sh "⚠️ Відео за день не вийшли — headless-сесія завершилась із кодом $status."
+fi
+exit "$status"

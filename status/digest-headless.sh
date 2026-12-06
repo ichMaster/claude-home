@@ -30,8 +30,11 @@ fi
 # The prompt is rendered by status/tools/digest_prompt.py: the part of the day plus the
 # probe and section lists from the config, so a source is muted in config.local.json rather
 # than by editing a committed prompt (t1260).
-prompt=$(.venv-voice/bin/python status/tools/digest_prompt.py "$part") || exit 1
-exec claude -p "$prompt" \
+if ! prompt=$(.venv-voice/bin/python status/tools/digest_prompt.py "$part"); then
+  ./notify.sh "⚠️ Дайджест ($part) не вийшов — не вдалося зібрати промпт."
+  exit 1
+fi
+claude -p "$prompt" \
   --settings "$HOME/claude-home/status/digest-settings.json" \
   --allowedTools "Bash(./status/run.sh:*)" "Bash(./notify.sh:*)" \
                  "Bash(.venv-voice/bin/python status/candidates.py:*)" \
@@ -42,3 +45,11 @@ exec claude -p "$prompt" \
                  "mcp__claude_ai_Google_Calendar__list_events" \
                  "mcp__claude_ai_Google_Calendar__list_calendars" \
   --disallowedTools "Write" "Edit" "MultiEdit" "NotebookEdit"
+status=$?
+# As `exec`, a session that died — API overload, a dead login, the unit's timeout kill —
+# left only a systemd status nobody watches, and the digest simply never arrived (t1316;
+# the same silent-failure class as changes-send t1234 and send.sh t1294).
+if [ "$status" -ne 0 ]; then
+  ./notify.sh "⚠️ Дайджест ($part) не вийшов — headless-сесія завершилась із кодом $status."
+fi
+exit "$status"

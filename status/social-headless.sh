@@ -13,10 +13,18 @@ export NOOS_SENT_KIND="social-headless.sh"
 # and an allowlist of everything turns a prompt injection into command execution (t1186).
 # No cat/head/tail (they reach the .env files) and no Write/Edit: acceptEdits reopened
 # the same injection through a file a trusted session later obeys (t1207).
-exec claude -p "$(cat status/social-prompt.md)" \
+claude -p "$(cat status/social-prompt.md)" \
   --settings "$HOME/claude-home/status/digest-settings.json" \
   --allowedTools "Bash(./notify.sh:*)" "Bash(./status/run.sh:*)" \
                  "Bash(.venv-voice/bin/python status/probes/youtube.py)" \
                  "Bash(date:*)" \
                  "mcp__claude_ai_Gmail__search_threads" \
   --disallowedTools "Write" "Edit" "MultiEdit" "NotebookEdit"
+status=$?
+# As `exec`, a session that died left only a systemd status nobody watches; a run every
+# two hours makes one silent death cheap, but a dead login would kill them all day
+# without a word (t1316).
+if [ "$status" -ne 0 ]; then
+  ./notify.sh "⚠️ Соцмережі не перевірились — headless-сесія завершилась із кодом $status."
+fi
+exit "$status"
