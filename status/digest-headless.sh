@@ -34,6 +34,16 @@ if ! prompt=$(.venv-voice/bin/python status/tools/digest_prompt.py "$part"); the
   ./notify.sh "⚠️ Дайджест ($part) не вийшов — не вдалося зібрати промпт."
   exit 1
 fi
+# The unit's TimeoutStartSec kill SIGTERMs the whole cgroup, and a trap-less bash died
+# before reaching the guard below — the exact mode t1316's comment promised to cover
+# (t1317). claude runs in the background so `wait` is interruptible and the trap can
+# still notify; TimeoutStopSec (90 s) leaves it time.
+on_term() {
+  kill "${claude_pid:-}" 2>/dev/null
+  ./notify.sh "⚠️ Дайджест ($part) не вийшов — headless-сесію зупинено ззовні (таймаут юніта або зупинка)."
+  exit 143
+}
+trap on_term TERM INT
 claude -p "$prompt" \
   --settings "$HOME/claude-home/status/digest-settings.json" \
   --allowedTools "Bash(./status/run.sh:*)" "Bash(./notify.sh:*)" \
@@ -44,8 +54,11 @@ claude -p "$prompt" \
                  "mcp__claude_ai_Gmail__search_threads" \
                  "mcp__claude_ai_Google_Calendar__list_events" \
                  "mcp__claude_ai_Google_Calendar__list_calendars" \
-  --disallowedTools "Write" "Edit" "MultiEdit" "NotebookEdit"
+  --disallowedTools "Write" "Edit" "MultiEdit" "NotebookEdit" &
+claude_pid=$!
+wait "$claude_pid"
 status=$?
+trap - TERM INT
 # As `exec`, a session that died — API overload, a dead login, the unit's timeout kill —
 # left only a systemd status nobody watches, and the digest simply never arrived (t1316;
 # the same silent-failure class as changes-send t1234 and send.sh t1294).

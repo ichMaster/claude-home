@@ -54,6 +54,39 @@ def run_script(tmp_path, script, claude_exit, *args, prompt_body=PROMPT_OK):
     return res, sent
 
 
+def run_script_term(tmp_path, script, *args):
+    """t1317: start the script with a sleeping claude stub in its own process group,
+    then SIGTERM the whole group — what systemd does to the cgroup on TimeoutStartSec."""
+    import signal
+    import time
+
+    home, ch, log = fake_home(tmp_path, script)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    marker = tmp_path / "claude-started"
+    executable(bin_dir / "claude",
+               f"#!/usr/bin/env bash\ntouch {marker}\nsleep 60\n")
+    env = dict(os.environ, HOME=str(home), PATH=f"{bin_dir}:{os.environ['PATH']}")
+    proc = subprocess.Popen(["bash", str(ch / "status" / script), *args],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env=env, start_new_session=True)
+    try:
+        deadline = time.monotonic() + 30
+        while not marker.exists():
+            assert time.monotonic() < deadline, "claude stub never started"
+            assert proc.poll() is None, "script died before claude started"
+            time.sleep(0.05)
+        time.sleep(0.2)  # let the script reach its wait
+        os.killpg(proc.pid, signal.SIGTERM)
+        proc.wait(timeout=30)
+    finally:
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait(timeout=10)
+    sent = log.read_text() if log.exists() else ""
+    return proc, sent
+
+
 def test_failed_digest_session_notifies_and_fails(tmp_path):
     """t1316 TC1 (regression): a claude -p that dies must produce a ⚠️ notice, not silence."""
     res, sent = run_script(tmp_path, "digest-headless.sh", 7, "вечірній")
@@ -87,4 +120,26 @@ def test_failed_social_session_notifies_and_fails(tmp_path):
     """t1316 TC4b: social-headless.sh shares the guard."""
     res, sent = run_script(tmp_path, "social-headless.sh", 5)
     assert res.returncode != 0
+    assert "⚠️" in sent
+
+
+def test_digest_term_kill_notifies(tmp_path):
+    """t1317 TC1 (regression): the unit's timeout kill — SIGTERM to the whole process
+    group — must still produce a ⚠️ notice, not a silent death before the guard."""
+    proc, sent = run_script_term(tmp_path, "digest-headless.sh", "вечірній")
+    assert proc.returncode != 0
+    assert "⚠️" in sent
+
+
+def test_youtube_term_kill_notifies(tmp_path):
+    """t1317 TC2a: youtube-headless.sh shares the trap."""
+    proc, sent = run_script_term(tmp_path, "youtube-headless.sh")
+    assert proc.returncode != 0
+    assert "⚠️" in sent
+
+
+def test_social_term_kill_notifies(tmp_path):
+    """t1317 TC2b: social-headless.sh shares the trap."""
+    proc, sent = run_script_term(tmp_path, "social-headless.sh")
+    assert proc.returncode != 0
     assert "⚠️" in sent

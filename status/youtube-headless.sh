@@ -12,13 +12,24 @@ export NOOS_SENT_KIND="youtube-headless.sh"
 # allowlist of everything turns a prompt injection into command execution (t1186).
 # No cat/head/tail (they reach the .env files) and no Write/Edit: acceptEdits reopened
 # the same injection through a file a trusted session later obeys (t1207).
+# The unit's TimeoutStartSec kill SIGTERMs the whole cgroup, and a trap-less bash died
+# before the guard — worse here, because a drained probe dies with it (t1317).
+on_term() {
+  kill "${claude_pid:-}" 2>/dev/null
+  ./notify.sh "⚠️ Відео за день не вийшли — headless-сесію зупинено ззовні (таймаут юніта або зупинка)."
+  exit 143
+}
+trap on_term TERM INT
 claude -p "$(cat status/youtube-prompt.md)" \
   --settings "$HOME/claude-home/status/digest-settings.json" \
   --allowedTools "Bash(./notify.sh:*)" \
                  "Bash(.venv-voice/bin/python status/probes/youtube.py:*)" \
                  "Bash(date:*)" \
-  --disallowedTools "Write" "Edit" "MultiEdit" "NotebookEdit"
+  --disallowedTools "Write" "Edit" "MultiEdit" "NotebookEdit" &
+claude_pid=$!
+wait "$claude_pid"
 status=$?
+trap - TERM INT
 # As `exec`, a session that died left only a systemd status nobody watches, and the day's
 # picks never arrived — worse here, because the session drains the probe first, so a death
 # between the drain and the notify also loses what accumulated (t1316).
