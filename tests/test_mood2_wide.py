@@ -361,3 +361,31 @@ def test_an_unrepairable_inverted_period_is_reported_not_lost():
     out = mood2.wide_relevant([bad], date(2026, 12, 28), cap=3)
     assert out["period"] == []
     assert any("Хаос" in d for d in out["dropped"]), "never silently thrown away (t1156)"
+
+
+# --- t1320: the mirror case — a January text carrying a span that started in December -------
+# wide.md dates both ends with the header's year, so «с 28 декабря — 10 января» in a
+# January 2027 monthly extracts as from=2027-12-28, to=2027-01-10. The t1311 repair only
+# bumped `to` forward (→ 2028), so the span was accepted, contained no real day, and the
+# astrologer's background vanished from every January morning with nothing in `dropped`.
+
+def test_a_january_text_carrying_a_december_started_span_is_repaired_backwards():
+    span = {"scope": "місяць", "kind": "period", "from": "2027-12-28", "to": "2027-01-10",
+            "weight": 4, "bodies": "Сатурн", "meaning": "Фон із грудня.", "natal": None}
+    out = mood2.wide_relevant([span], date(2027, 1, 5), cap=3)
+    assert [e["bodies"] for e in out["period"]] == ["Сатурн"], \
+        "the January text's December-started background must reach the reading"
+    assert out["period"][0]["from"] == "2026-12-28", "the start belongs to the previous year"
+    assert not out["dropped"]
+
+    out = mood2.wide_relevant([span], date(2027, 1, 20), cap=3)
+    assert out["period"] == [] and not out["dropped"], \
+        "a day after the span's end simply is not covered"
+
+
+def test_an_unrepairable_backward_span_is_reported_not_lost():
+    bad = {"scope": "місяць", "kind": "period", "from": "2027-12-28", "to": "2025-01-10",
+           "weight": 3, "bodies": "Хаос", "meaning": "Переплутано.", "natal": None}
+    out = mood2.wide_relevant([bad], date(2025, 1, 5), cap=3)
+    assert out["period"] == []
+    assert any("Хаос" in d for d in out["dropped"]), "never silently thrown away (t1156)"

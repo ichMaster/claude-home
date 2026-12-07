@@ -406,19 +406,35 @@ def wide_relevant(entries, day: date, cap: int | None = None) -> dict:
                 dropped.append(f"межі періоду не читаються: {label}")
                 continue
             if to < frm:
-                # a December span ending in January arrives inverted: wide.md dates both
-                # ends with the month header's year, so the end belongs to the next year.
-                # An inverted pair used to fail containment for every possible day and
-                # vanish with nothing in `dropped` (t1311)
-                try:
-                    bumped = to.replace(year=to.year + 1)
-                except ValueError:                       # 29 February
-                    bumped = to.replace(year=to.year + 1, day=28)
-                if bumped < frm:
-                    dropped.append(f"межі періоду переплутані: {label}")
-                    continue
-                to = bumped
-                entry = dict(entry, to=to.isoformat())
+                # A year-crossing span arrives inverted: wide.md dates both ends with the
+                # text's header year. Which end is wrong depends on the header — a December
+                # text's end belongs to the next year (t1311), a January text's start to the
+                # previous one — and the reading day sits inside the header month
+                # (covering() matches it), so the day says which. The forward-only repair
+                # used to send a January text's December-started background a year ahead,
+                # accepted but containing no real day, so it vanished with nothing in
+                # `dropped` (t1320).
+                if (day.year, day.month) == (to.year, to.month) \
+                        and (day.year, day.month) != (frm.year, frm.month):
+                    try:
+                        moved = frm.replace(year=frm.year - 1)
+                    except ValueError:                   # 29 February
+                        moved = frm.replace(year=frm.year - 1, day=28)
+                    if to < moved:
+                        dropped.append(f"межі періоду переплутані: {label}")
+                        continue
+                    frm = moved
+                    entry = dict(entry, **{"from": frm.isoformat()})
+                else:
+                    try:
+                        bumped = to.replace(year=to.year + 1)
+                    except ValueError:                   # 29 February
+                        bumped = to.replace(year=to.year + 1, day=28)
+                    if bumped < frm:
+                        dropped.append(f"межі періоду переплутані: {label}")
+                        continue
+                    to = bumped
+                    entry = dict(entry, to=to.isoformat())
             if frm <= day <= to:
                 periods.append(entry)
         else:
