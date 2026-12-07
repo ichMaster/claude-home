@@ -30,3 +30,34 @@ def test_no_changes():
     fetched = [{"id": "UC_a", "name": "A"}]
     new, removed = subs.diff_subs(stored, fetched)
     assert new == [] and removed == []
+
+
+def test_append_channels_reads_under_the_lock(tmp_path, monkeypatch):
+    """t1318 (regression): config.local.json has five writers sharing an advisory flock;
+    a change another locked writer lands just before append_channels acquires the lock
+    must survive, which requires the read to happen inside the lock."""
+    import contextlib
+    import json
+
+    cfg = tmp_path / "config.local.json"
+    cfg.write_text(json.dumps(
+        {"probes": {"youtube": {"channels": [{"name": "A", "id": "UC_a"}]}}}),
+        encoding="utf-8")
+    monkeypatch.setattr(subs, "path", lambda key, default=None: tmp_path)
+
+    @contextlib.contextmanager
+    def panel_writes_just_before_us(target):
+        # models the panel's locked save completing the instant before we get the lock
+        data = json.loads(cfg.read_text(encoding="utf-8"))
+        data["panel_marker"] = True
+        cfg.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        yield
+
+    monkeypatch.setattr(subs, "locked", panel_writes_just_before_us, raising=False)
+    subs.append_channels([{"id": "UC_new", "name": "New"}])
+
+    data = json.loads(cfg.read_text(encoding="utf-8"))
+    ids = {c["id"] for c in data["probes"]["youtube"]["channels"]}
+    assert {"UC_a", "UC_new"} <= ids
+    assert data.get("panel_marker") is True, \
+        "the panel's just-before save was clobbered by an unlocked read-modify-write"

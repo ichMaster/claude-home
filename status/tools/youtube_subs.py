@@ -25,7 +25,7 @@ from pathlib import Path
 
 HOME = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(HOME))
-from noosconf import atomic_write_text, conf, path                      # noqa: E402
+from noosconf import atomic_write_text, conf, locked, path              # noqa: E402
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 SUBS_URL = "https://www.googleapis.com/youtube/v3/subscriptions"
@@ -97,14 +97,18 @@ def append_channels(new: list[dict]) -> None:
     """Add new channels to config.local.json's polling list. That file is personal and
     git-ignored; we only ever append."""
     f = Path(str(path("paths.home"))) / "config.local.json"
-    data = json.loads(f.read_text(encoding="utf-8"))
-    chans = data.setdefault("probes", {}).setdefault("youtube", {}).setdefault("channels", [])
-    have = {c.get("id") for c in chans}
-    for n in new:
-        if n["id"] not in have:
-            chans.append({"name": n["name"], "id": n["id"]})
-    # atomic: a torn write here would destroy the only copy of the personal config (t1043)
-    atomic_write_text(f, json.dumps(data, ensure_ascii=False, indent=2))
+    # The whole read-modify-write under the shared lock: the panel, permissions.py and this
+    # timer all write this file, flock is advisory, and one unlocked writer defeats it for
+    # everyone — a panel save landing in the window was silently reverted (t1318).
+    with locked(f):
+        data = json.loads(f.read_text(encoding="utf-8"))
+        chans = data.setdefault("probes", {}).setdefault("youtube", {}).setdefault("channels", [])
+        have = {c.get("id") for c in chans}
+        for n in new:
+            if n["id"] not in have:
+                chans.append({"name": n["name"], "id": n["id"]})
+        # atomic: a torn write here would destroy the only copy of the personal config (t1043)
+        atomic_write_text(f, json.dumps(data, ensure_ascii=False, indent=2))
 
 
 def main() -> int:
