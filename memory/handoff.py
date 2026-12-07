@@ -113,8 +113,14 @@ def main() -> None:
 {tail}
 """
 
+    # No tools (t1199 class, t1319): the tail quotes mail, web pages and others' messages —
+    # untrusted text that must not be able to make this call read anything — and the note it
+    # writes is injected into the next session's system prompt. The summarizer is a pure text
+    # transformation; the settings stay only to keep the telegram plugin off.
     res = subprocess.run(
-        ["claude", "-p", prompt, "--settings", str(HOME / "status" / "digest-settings.json")],
+        ["claude", "-p", prompt, "--settings", str(HOME / "status" / "digest-settings.json"),
+         "--mcp-config", '{"mcpServers":{}}', "--strict-mcp-config",
+         "--allowedTools", ""],
         capture_output=True, text=True, timeout=300, env=claude_auth.env())
     note = (res.stdout or "").strip()
     # a failed run's stdout is an error, not a note: on 2026-11-15 the OAuth error went into

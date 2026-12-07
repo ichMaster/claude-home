@@ -156,6 +156,31 @@ def test_good_note_is_still_written(monkeypatch, tmp_path):
     assert out.exists() and "над тестами" in out.read_text(encoding="utf-8")
 
 
+def test_summarizer_call_denies_tools(monkeypatch, tmp_path):
+    """t1319 (regression, t1199 class): the transcript tail quotes mail and web pages —
+    untrusted text — so the headless call must carry --allowedTools "" and a strict empty
+    MCP config, like mood.py's run_claude and the bots' inbox, or an instruction planted
+    in a quoted email can make the summarizer read personal files into the next system
+    prompt."""
+    proj = tmp_path / "projects" / "-home-ich-claude-home"
+    proj.mkdir(parents=True)
+    _transcript(proj / "talk.jsonl", ["раз", "два", "три", "чотири"], time.time())
+    monkeypatch.setattr(handoff, "OUT", tmp_path / "handoff.md")
+    monkeypatch.setattr(handoff, "path", lambda key: tmp_path / "projects")
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen["cmd"] = cmd
+        return subprocess.CompletedProcess(cmd, 0, "записка", "")
+
+    monkeypatch.setattr(handoff.subprocess, "run", fake_run)
+    handoff.main()
+    cmd = seen["cmd"]
+    i = cmd.index("--allowedTools")
+    assert cmd[i + 1] == "", "інструментів у підсумувача бути не повинно"
+    assert "--strict-mcp-config" in cmd and '{"mcpServers":{}}' in cmd
+
+
 # --- t1272: the note is framed as data at both ends ---------------------------------------
 
 def test_start_sh_deprivileges_the_injected_note():
