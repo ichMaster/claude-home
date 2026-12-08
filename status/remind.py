@@ -82,6 +82,8 @@ def main():
         if t.get("status") != "open":
             continue
         for e in t.get("events") or []:
+            if e.get("kind", "plan") != "plan":  # a ✔ fact mirror is history, not a plan
+                continue
             start_raw = e.get("start", "")
             if len(start_raw) <= 10:             # all-day mirror, nothing to nudge about
                 continue

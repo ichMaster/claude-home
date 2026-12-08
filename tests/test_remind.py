@@ -162,3 +162,44 @@ def test_sleep_window_reads_committed_keys(monkeypatch):
     finally:
         monkeypatch.undo()
         importlib.reload(remind)
+
+
+# --- t1323: a fact-kind mirror (the «✔» event spanning the real run) is history, not a -------
+# plan — nudging about it asks «Усе за планом?» for work already reported finished, and
+# doubles the check-in when the run matched a planned block.
+
+def _task_with_event(now, kind=None, event="ev1"):
+    start = (now - timedelta(minutes=remind.CHECKIN + 1)).isoformat(timespec="seconds")
+    e = {"event": event, "start": start, "end": ""}
+    if kind is not None:
+        e["kind"] = kind
+    return {"t1": {"status": "open", "title": "акваріум", "events": [e]}}
+
+
+def _nudges_sent(monkeypatch, tmp_path, tasks):
+    st = tmp_path / "reminders.json"
+    monkeypatch.setattr(remind, "STATE", st)
+    monkeypatch.setattr(remind, "asleep", lambda now: False)
+    monkeypatch.setattr(remind, "task_state", lambda: tasks)
+    sent = []
+    monkeypatch.setattr(remind, "notify", lambda msg: sent.append(msg) or True)
+    remind.main()
+    return sent
+
+
+def test_a_fact_mirror_gets_no_checkin(monkeypatch, tmp_path):
+    """t1323 TC1: kind=fact in the check-in window → silence."""
+    sent = _nudges_sent(monkeypatch, tmp_path, _task_with_event(datetime.now(), kind="fact"))
+    assert sent == []
+
+
+def test_a_plan_event_still_gets_its_checkin(monkeypatch, tmp_path):
+    """t1323 TC2: the same window with kind=plan keeps nudging."""
+    sent = _nudges_sent(monkeypatch, tmp_path, _task_with_event(datetime.now(), kind="plan"))
+    assert len(sent) == 1 and "за планом" in sent[0]
+
+
+def test_a_kindless_event_is_treated_as_plan(monkeypatch, tmp_path):
+    """t1323 TC3: pre-kind log lines default to plan, matching store.py's replay."""
+    sent = _nudges_sent(monkeypatch, tmp_path, _task_with_event(datetime.now(), kind=None))
+    assert len(sent) == 1
