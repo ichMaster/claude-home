@@ -219,3 +219,67 @@ def test_prompt_survives_an_undecodable_file(tmp_path, monkeypatch):
     (tmp_path / "broken.md").write_bytes(b"\xff\xfe\x00\x01")
     monkeypatch.setattr(mod, "DIR", tmp_path)
     assert "власник любить каву" in mod.prompt()
+
+
+# --- t1325: a malformed pin header is repaired, never silently kept -----------------------
+# set_pin's old `re.sub(r"^pin: \d+", …)` matched none of the malformed headers
+# _pin()/load() tolerate (pin: abc, pin:2, a missing line), wrote the file back
+# byte-identical and let the CLI print «→ pin N» with exit 0 — both repair paths
+# (CLI and the panel button) claimed success while the fact stayed out of the prompt.
+
+def test_set_pin_repairs_a_non_numeric_header(tmp_path):
+    """t1325 TC1: `pin: abc` becomes the requested level, body intact."""
+    f = tmp_path / "one.md"
+    f.write_text("---\npin: abc\ntags: \nadded: 2026-11-01\n---\nважливий текст\n",
+                 encoding="utf-8")
+    memory_screen._facts_module().set_pin(f, 1)
+    got = f.read_text(encoding="utf-8")
+    assert "pin: 1" in got and "pin: abc" not in got and "важливий текст" in got
+
+
+def test_set_pin_repairs_a_spaceless_header(tmp_path):
+    """t1325 TC2: a hand-edited `pin:2` is repaired too."""
+    f = tmp_path / "one.md"
+    f.write_text("---\npin:2\ntags: \nadded: 2026-11-01\n---\nтекст\n", encoding="utf-8")
+    memory_screen._facts_module().set_pin(f, 0)
+    assert "pin: 0" in f.read_text(encoding="utf-8")
+
+
+def test_set_pin_inserts_a_missing_pin_line(tmp_path, monkeypatch):
+    """t1325 TC3: a header without a pin line gets one, and load() reads it."""
+    mod = memory_screen._facts_module()
+    f = tmp_path / "one.md"
+    f.write_text("---\ntags: \nadded: 2026-11-01\n---\nтекст\n", encoding="utf-8")
+    mod.set_pin(f, 2)
+    monkeypatch.setattr(mod, "DIR", tmp_path)
+    assert [x["pin"] for x in mod.load()] == [2]
+
+
+def test_set_pin_never_touches_a_pin_line_in_the_body(tmp_path):
+    """t1325 TC4: only the header is repaired."""
+    f = tmp_path / "one.md"
+    f.write_text("---\npin: abc\ntags: \nadded: 2026-11-01\n---\nу тексті pin: 7 лишається\n",
+                 encoding="utf-8")
+    memory_screen._facts_module().set_pin(f, 1)
+    got = f.read_text(encoding="utf-8")
+    assert "pin: 1" in got and "pin: 7 лишається" in got
+
+
+def test_set_pin_refuses_a_file_without_a_header(tmp_path):
+    """t1325 TC5: no «---» separator → ValueError, file unchanged."""
+    f = tmp_path / "one.md"
+    f.write_text("просто нотатка без заголовка\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        memory_screen._facts_module().set_pin(f, 1)
+    assert f.read_text(encoding="utf-8") == "просто нотатка без заголовка\n"
+
+
+def test_add_refuses_an_out_of_range_pin(tmp_path, monkeypatch):
+    """t1325 TC6: the creation path of the malformed state is closed."""
+    import sys as _sys
+    mod = memory_screen._facts_module()
+    monkeypatch.setattr(mod, "DIR", tmp_path)
+    monkeypatch.setattr(_sys, "argv", ["facts.py", "add", "тест", "--pin", "-1"])
+    with pytest.raises(SystemExit):
+        mod.main()
+    assert list(tmp_path.glob("*.md")) == []

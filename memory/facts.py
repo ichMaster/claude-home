@@ -102,7 +102,16 @@ def set_pin(p, level):
     if level not in (0, 1, 2):
         raise ValueError(f"pin має бути 0, 1 або 2, не {level}")
     s = p.read_text(encoding="utf-8")
-    atomic_write_text(p, re.sub(r"^pin: \d+", f"pin: {level}", s, count=1, flags=re.M))
+    # repair, don't skip: the malformed headers load() tolerates (pin: abc, pin:2, a
+    # missing line — t1264) made the old `^pin: \d+` sub a silent no-op that still
+    # reported «→ pin N» (t1325). Only the header is touched, never the body.
+    meta, sep, body = s.partition("\n---\n")
+    if not sep:
+        raise ValueError(f"{p.name}: без заголовка «---» — pin нема куди писати")
+    meta, n = re.subn(r"^pin:[^\n]*$", f"pin: {level}", meta, count=1, flags=re.M)
+    if n == 0:
+        meta += f"\npin: {level}"
+    atomic_write_text(p, meta + sep + body)
 
 
 def prompt():
@@ -131,6 +140,8 @@ def main():
             if args[i] == "--pin": pin = int(args[i + 1]); i += 2
             elif args[i] == "--tag": tags.append(args[i + 1]); i += 2
             else: text.append(args[i]); i += 1
+        if pin not in (0, 1, 2):              # the creation path of a bad header (t1325)
+            print("pin має бути 0, 1 або 2", file=sys.stderr); sys.exit(1)
         add(" ".join(text), pin, tags)
     elif cmd == "prompt":
         print(prompt())
@@ -152,8 +163,8 @@ def main():
             print(f"немає такого факту: {sys.argv[2]}", file=sys.stderr); sys.exit(1)
         try:
             set_pin(p, sys.argv[3])
-        except ValueError:
-            print("pin має бути 0, 1 або 2", file=sys.stderr); sys.exit(1)
+        except ValueError as e:               # range or an unrepairable file (t1325)
+            print(e, file=sys.stderr); sys.exit(1)
         print(f"{sys.argv[2]} → pin {sys.argv[3]}")
     else:
         facts = load()
