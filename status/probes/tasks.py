@@ -18,7 +18,14 @@ try:
     def due(v):
         return date.fromisoformat(v["due"]) if v.get("due") else None
 
-    overdue = [(k, v) for k, v in tasks if due(v) and due(v) < today]
+    def period_end(v):
+        # a period task carries due=None; its window's end is what can expire (t1324)
+        return (date.fromisoformat(v["period"][2])
+                if v.get("period") and not due(v) else None)
+
+    overdue = [(k, v) for k, v in tasks
+               if (due(v) and due(v) < today)
+               or (period_end(v) and period_end(v) < today)]
     now = [(k, v) for k, v in tasks if due(v) == today]
     soon = [(k, v) for k, v in tasks if due(v) and today < due(v) <= date.fromordinal(today.toordinal() + 7)]
     backlog = [(k, v) for k, v in tasks if not due(v)]
@@ -33,7 +40,8 @@ try:
         proj = f" [{v['project']}]" if v.get("project") else ""
         return f"  {mark} {v['title']}{proj}"
 
-    periods = [(k, v) for k, v in tasks if v.get("period") and not due(v)]
+    periods = [(k, v) for k, v in tasks
+               if v.get("period") and not due(v) and not period_end(v) < today]
     blocks = [(k, v) for k, v in tasks if v.get("block")]
     backlog = [(k, v) for k, v in backlog if not v.get("period")]
 

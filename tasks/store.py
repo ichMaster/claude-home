@@ -317,6 +317,8 @@ def fmt(t, tid):
         kind, a, b = t["period"]
         a_, b_ = date.fromisoformat(a), date.fromisoformat(b)
         mark = (f" · {kind} {a_:%d.%m}" if a_ == b_ else f" · {kind} {a_:%d.%m}-{b_:%d.%m}")
+        if b_ < date.today():                 # the window was missed, say so (t1324)
+            mark += " ‼ прострочено"
     if due:
         d = date.fromisoformat(due)
         left = (d - date.today()).days
