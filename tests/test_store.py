@@ -573,3 +573,57 @@ def test_append_to_missing_log_still_works(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "LOG", log)
     store.append({"op": "add", "id": "t001", "title": "перша"})
     assert "t001" in store.state()
+
+
+# --- t1322: «наступного місяця» / «наступних вихідних» are the NEXT month/weekend -----------
+# The modifier was handled only for «тижня»; the bare-noun regexes matched first, so the
+# period landed weeks early (current December for «наступного місяця») and the modifier
+# stayed in the title.
+
+class _Tue1208(store.date):
+    @classmethod
+    def today(cls):
+        return store.date(2026, 12, 8)       # a Tuesday
+
+
+class _Sat1212(store.date):
+    @classmethod
+    def today(cls):
+        return store.date(2026, 12, 12)      # a Saturday
+
+
+class _Sun1213(store.date):
+    @classmethod
+    def today(cls):
+        return store.date(2026, 12, 13)      # a Sunday
+
+
+def test_next_month_is_january_not_this_december(monkeypatch):
+    """t1322 TC1: the next calendar month, first to last day, phrase stripped."""
+    monkeypatch.setattr(store, "date", _Tue1208)
+    period, rest = store.parse_period("заплатити за інтернет наступного місяця")
+    kind, start, end = period
+    assert kind == "місяць"
+    assert start == store.date(2027, 1, 1) and end == store.date(2027, 1, 31)
+    assert "наступного" not in rest and "місяця" not in rest
+
+
+def test_next_weekend_said_on_saturday_is_not_the_one_in_progress(monkeypatch):
+    """t1322 TC2: on a Saturday, «наступних вихідних» is the coming week's weekend."""
+    monkeypatch.setattr(store, "date", _Sat1212)
+    period, rest = store.parse_period("прибрати гараж наступних вихідних")
+    kind, start, end = period
+    assert kind == "вихідні"
+    assert start == store.date(2026, 12, 19) and end == store.date(2026, 12, 20)
+    assert "наступних" not in rest and "вихідних" not in rest
+
+
+def test_next_weekend_on_sunday_is_next_week_unlike_bare_weekend(monkeypatch):
+    """t1322 TC3: the modifier flips the t1233 Sunday rule — next week's weekend."""
+    monkeypatch.setattr(store, "date", _Sun1213)
+    period, _ = store.parse_period("наступних вихідних")
+    _, start, end = period
+    assert start == store.date(2026, 12, 19) and end == store.date(2026, 12, 20)
+    period, _ = store.parse_period("на вихідних")      # the t1233 answer is untouched
+    _, start, end = period
+    assert start == store.date(2026, 12, 12) and end == store.date(2026, 12, 13)

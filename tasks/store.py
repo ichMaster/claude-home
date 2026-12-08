@@ -50,6 +50,14 @@ def parse_period(text):
         nonlocal t
         t = re.sub(pattern, " ", t, count=1, flags=re.I).strip(" ,.-")
 
+    nxt_wknd = r"\b(на\s+)?наступн(?:их|і|ого|ий)\s+(вихідних|вихідні|вікенд(?:[іау])?)\b"
+    if re.search(nxt_wknd, low):
+        # «наступних вихідних» — вихідні наступного тижня, у пару до «наступного
+        # тижня»; без модифікатора субота в суботу лишається тією, що триває (t1322)
+        mon = today + timedelta(days=7 - today.weekday())
+        sat = mon + timedelta(days=5)
+        cut(nxt_wknd)
+        return ("вихідні", sat, sat + timedelta(days=1)), t
     if re.search(r"\b(на\s+)?(вихідних|вікенд[іа]?|вихідні)\b", low):
         # неділя: «на вихідних» — ті, що тривають, не наступні (t1233)
         if today.weekday() == 6:
@@ -68,6 +76,11 @@ def parse_period(text):
         if end <= today:                      # неділя: «цього тижня» = наступні сім днів
             end = today + timedelta(days=7)
         return ("тиждень", today, end), t
+    if re.search(r"\bнаступного\s+місяця\b", low):
+        first = (today.replace(day=28) + timedelta(days=4)).replace(day=1)
+        after = (first.replace(day=28) + timedelta(days=4)).replace(day=1)
+        cut(r"\bнаступного\s+місяця\b")
+        return ("місяць", first, after - timedelta(days=1)), t
     if re.search(r"\b(цього\s+)?місяця\b", low):
         nxt = (today.replace(day=28) + timedelta(days=4)).replace(day=1)
         cut(r"\b(цього\s+)?місяця\b")
