@@ -413,8 +413,12 @@ def wide_relevant(entries, day: date, cap: int | None = None) -> dict:
                 # (covering() matches it), so the day says which. The forward-only repair
                 # used to send a January text's December-started background a year ahead,
                 # accepted but containing no real day, so it vanished with nothing in
-                # `dropped` (t1320).
-                if (day.year, day.month) == (to.year, to.month) \
+                # `dropped` (t1320). A YEAR text is the exception: covering() matches it by
+                # year alone, so the day says nothing about its header month, and wide.md
+                # dates a span's start with the text's own year — the start is always right
+                # and the repair is forward-only (t1321).
+                if str(entry.get("scope") or "") != "рік" \
+                        and (day.year, day.month) == (to.year, to.month) \
                         and (day.year, day.month) != (frm.year, frm.month):
                     try:
                         moved = frm.replace(year=frm.year - 1)

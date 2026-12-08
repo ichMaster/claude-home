@@ -389,3 +389,27 @@ def test_an_unrepairable_backward_span_is_reported_not_lost():
     out = mood2.wide_relevant([bad], date(2025, 1, 5), cap=3)
     assert out["period"] == []
     assert any("Хаос" in d for d in out["dropped"]), "never silently thrown away (t1156)"
+
+
+# --- t1321: a YEAR text's span always starts in its header year, so the repair there is ------
+# forward-only. The t1320 backward branch keyed on the reading day's (year, month) matching
+# `to` — true for any January day reading the 2027 year text, which covering() matches by
+# year alone — and rewrote «з жовтня до січня» (from=2027-10-01, to=2027-01-31) into
+# 2026-10-01..2027-01-31: a background nine months in the future, spoken every January
+# morning, with nothing in `dropped`.
+
+def test_a_year_scope_span_is_never_repaired_backwards():
+    span = {"scope": "рік", "kind": "period", "from": "2027-10-01", "to": "2027-01-31",
+            "weight": 4, "bodies": "Плутон", "meaning": "Фон кінця року.", "natal": None}
+    out = mood2.wide_relevant([span], date(2027, 1, 10), cap=3)
+    assert out["period"] == [], \
+        "an October-to-January year-text background must not be read in the preceding January"
+    assert not out["dropped"], "the span is repaired forward, not dropped"
+
+
+def test_a_year_scope_span_repaired_forward_still_covers_its_real_window():
+    span = {"scope": "рік", "kind": "period", "from": "2027-10-01", "to": "2027-01-31",
+            "weight": 4, "bodies": "Плутон", "meaning": "Фон кінця року.", "natal": None}
+    out = mood2.wide_relevant([span], date(2027, 11, 10), cap=3)
+    assert [e["bodies"] for e in out["period"]] == ["Плутон"]
+    assert out["period"][0]["to"] == "2028-01-31", "the end belongs to the next year"
