@@ -182,3 +182,68 @@ def test_main_holds_the_state_lock_across_the_read_modify_write(tmp_path, monkey
     assert writes, "стан не записано — тест не дійшов до кінця main()"
     exits = [i for i, e in enumerate(events) if e == ("lock-exit",)]
     assert not exits or min(exits) > max(writes), "замок відпущено до запису стану"
+
+
+# --- t1326: --drain during an active block drains the local pending, polls nothing --------
+
+def _blocked_drain_setup(tmp_path, monkeypatch, pending):
+    """Common harness: blocked_until in the future, DRAIN on, network forbidden."""
+    state_file = tmp_path / "youtube.json"
+    until = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    state_file.write_text(json.dumps({"blocked_until": until, "pending": pending,
+                                      "seen": [], "cursor": 0}), encoding="utf-8")
+
+    def fake_conf(key, default=None):
+        if key == "probes.youtube.channels":
+            # enough channels that a re-poll's failures cross the ≥80% breaker threshold
+            return [{"name": f"к{i}", "id": f"UC{i:03}"} for i in range(5)]
+        return default
+
+    def no_network(url, timeout=20):
+        raise AssertionError("мережа під час блокування: " + url)
+
+    monkeypatch.setattr(yt, "STATE", state_file)
+    monkeypatch.setattr(yt, "conf", fake_conf)
+    monkeypatch.setattr(yt, "DRAIN", True)
+    monkeypatch.setattr(yt, "fetch", no_network)
+    return state_file, until
+
+
+def test_drain_during_block_drains_pending_without_polling(tmp_path, monkeypatch, capsys):
+    """TC1: the digest is local data — a blocked drain must still deliver it."""
+    pending = [{"channel": "к", "title": "т", "link": "L1", "published": "2026-12-08T10:00:00+00:00"}]
+    state_file, _ = _blocked_drain_setup(tmp_path, monkeypatch, pending)
+
+    try:
+        yt.main()
+    except SystemExit:
+        pass
+    rec = json.loads(capsys.readouterr().out)
+    assert rec["value"]["new"] == 1, "блокування з'їло дайджест — pending не віддано"
+    assert rec["value"]["items"][0]["link"] == "L1"
+    saved = json.loads(state_file.read_text(encoding="utf-8"))
+    assert saved.get("pending") == [], "pending не очищено після зливу"
+
+
+def test_drain_during_block_keeps_blocked_until(tmp_path, monkeypatch, capsys):
+    """TC2: a drain that polled nothing has no evidence the block ended — keep it."""
+    state_file, until = _blocked_drain_setup(tmp_path, monkeypatch, [])
+    try:
+        yt.main()
+    except SystemExit:
+        pass
+    capsys.readouterr()
+    saved = json.loads(state_file.read_text(encoding="utf-8"))
+    assert saved.get("blocked_until") == until, "злив без опитування зняв блокування"
+
+
+def test_drain_during_block_empty_pending_is_quiet(tmp_path, monkeypatch, capsys):
+    """TC3 edge: nothing accumulated — a quiet «немає», and still no network."""
+    _blocked_drain_setup(tmp_path, monkeypatch, [])
+    try:
+        yt.main()
+    except SystemExit:
+        pass
+    rec = json.loads(capsys.readouterr().out)
+    assert rec["value"]["new"] == 0
+    assert rec["severity"] == "quiet"

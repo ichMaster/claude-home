@@ -177,7 +177,8 @@ def main():
 
     # circuit breaker: while YouTube is blocking us, stop hammering it
     blocked_until = state.get("blocked_until", "")
-    if blocked_until and datetime.now(timezone.utc).isoformat() < blocked_until and not DRAIN:
+    blocked = bool(blocked_until) and datetime.now(timezone.utc).isoformat() < blocked_until
+    if blocked and not DRAIN:
         out(ok=True, severity="quiet", ttl=600,
             value={"new": 0, "blocked_until": blocked_until},
             text=f"YouTube: опитування призупинено до {blocked_until[11:16]} UTC — "
@@ -199,14 +200,20 @@ def main():
 
     # rotate through the subscription list so one run touches a bounded slice of it
     cursor = int(state.get("cursor", 0))
-    ordered = [c for c in channels if (c.get("name") or c.get("id")) in PRIORITY]
-    rest = [c for c in channels if c not in ordered]
-    if rest:
-        window = rest[cursor:cursor + PER_RUN]
-        if len(window) < PER_RUN:
-            window += rest[: PER_RUN - len(window)]
-        cursor = (cursor + PER_RUN) % len(rest)
-        ordered += window
+    if blocked:
+        # a drain during an active block polls nothing: the digest is pending, which is
+        # local data — re-polling here re-triggered the breaker and exited before the
+        # drain, so the evening digest vanished (t1326)
+        ordered = []
+    else:
+        ordered = [c for c in channels if (c.get("name") or c.get("id")) in PRIORITY]
+        rest = [c for c in channels if c not in ordered]
+        if rest:
+            window = rest[cursor:cursor + PER_RUN]
+            if len(window) < PER_RUN:
+                window += rest[: PER_RUN - len(window)]
+            cursor = (cursor + PER_RUN) % len(rest)
+            ordered += window
 
 
     def poll(ch):
@@ -279,9 +286,11 @@ def main():
     if DRAIN:
         drained, pending = pending, []
     STATE.parent.mkdir(parents=True, exist_ok=True)
+    # a blocked drain polled nothing, so it has no evidence the block ended — keep it
     atomic_write_text(STATE, json.dumps({"seen": trim_seen(seen_order, SEEN_CAP),
                                          "resolved": resolved, "pending": pending,
                                          "cursor": cursor, "checked_channels": len(ordered),
+                                         **({"blocked_until": blocked_until} if blocked else {}),
                                          "checked": datetime.now().isoformat(timespec="seconds")},
                                         ensure_ascii=False, indent=1))
 
