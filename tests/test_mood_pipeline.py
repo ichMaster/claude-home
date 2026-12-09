@@ -138,3 +138,38 @@ def test_run_claude_disables_tools(monkeypatch):
     assert cmd[:2] == ["claude", "-p"]
     assert "--strict-mcp-config" in cmd
     assert cmd[cmd.index("--model") + 1] == "sonnet"
+
+
+import sys
+
+# --- t1328: --show respects --subject --------------------------------------------------------
+
+def _show(monkeypatch, capsys, tmp_path, argv):
+    """Run main() with only the --show branch reachable; astro.state maps into tmp."""
+    monkeypatch.setattr(mood, "path", lambda key, *a: tmp_path / "mood.json")
+    monkeypatch.setattr(mood.astro, "SUBJECT", None)
+    monkeypatch.setattr(sys, "argv", ["mood.py"] + argv)
+    mood.main()
+    return capsys.readouterr().out
+
+
+def test_show_prints_the_subjects_state_not_the_owners(tmp_path, monkeypatch, capsys):
+    """TC1 — the regression: --subject kira must show mood-kira.json, not mood.json."""
+    (tmp_path / "mood.json").write_text('{"whose": "owner"}', encoding="utf-8")
+    (tmp_path / "mood-kira.json").write_text('{"whose": "kira"}', encoding="utf-8")
+    out = _show(monkeypatch, capsys, tmp_path, ["--show", "--subject", "kira"])
+    assert "kira" in out and "owner" not in out
+
+
+def test_show_without_subject_prints_the_owners_state(tmp_path, monkeypatch, capsys):
+    """TC2 — the default stays the owner's file."""
+    (tmp_path / "mood.json").write_text('{"whose": "owner"}', encoding="utf-8")
+    out = _show(monkeypatch, capsys, tmp_path, ["--show"])
+    assert "owner" in out
+
+
+def test_show_missing_subject_state_does_not_fall_back(tmp_path, monkeypatch, capsys):
+    """TC3 — no mood-kira.json means «ще немає», never the owner's reading."""
+    (tmp_path / "mood.json").write_text('{"whose": "owner"}', encoding="utf-8")
+    out = _show(monkeypatch, capsys, tmp_path, ["--show", "--subject", "kira"])
+    assert "owner" not in out and "немає" in out

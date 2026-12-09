@@ -810,7 +810,7 @@ def main() -> int:
     day = date.fromisoformat(args.day) if args.day else today()
 
     if args.show:
-        f = path("astro.state")
+        f = state_path("state")    # the -<subject> suffix, or Kira's day shows as his (t1328)
         print(f.read_text(encoding="utf-8") if f.is_file() else "на сьогодні ще немає")
         return 0
 
