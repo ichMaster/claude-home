@@ -55,6 +55,17 @@ def chunks(s):
         i += CHUNK - OVERLAP
     return out
 
+def read_md(f):
+    """One unreadable or non-UTF-8 .md must not kill the whole 15-minute indexing run —
+    the exact input class facts.py was hardened to skip in t1313. Empty text is already
+    skipped by every caller (t1330)."""
+    try:
+        return f.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"індексація: пропускаю {f.name}: {exc}", file=sys.stderr)
+        return ""
+
+
 def connect():
     DB.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(DB)
@@ -128,7 +139,7 @@ def main():
         db.execute("DELETE FROM fts WHERE rowid IN (SELECT id FROM chunks WHERE project='факти')")
         db.execute("DELETE FROM chunks WHERE project='факти'")
         for ff in sorted(facts_dir.glob("*.md")):
-            body = ff.read_text(encoding="utf-8").split("\n---\n", 1)[-1].strip()
+            body = read_md(ff).split("\n---\n", 1)[-1].strip()
             if body:
                 pending.append(("факти", ff.stem, "", "fact", body))
 
@@ -141,7 +152,7 @@ def main():
         for mf in sorted(src.glob("*.md")):
             if mf.name == "README.md":
                 continue
-            for ch in chunks(mf.read_text(encoding="utf-8")):
+            for ch in chunks(read_md(mf)):
                 pending.append((proj, mf.stem, "", "import", ch))
 
     if not pending:

@@ -66,3 +66,29 @@ def test_tail_lines_idempotent(tmp_path):
     _, off = ingest.tail_lines(f, 0)
     lines, off2 = ingest.tail_lines(f, off)
     assert lines == [] and off2 == off
+
+
+# --- t1330: one unreadable .md must not kill the whole indexing run ------------------------
+
+def test_read_md_survives_invalid_utf8(tmp_path, capsys):
+    """TC1 — the regression: the t1313 input class aborted every 15-minute run."""
+    bad = tmp_path / "fact.md"
+    bad.write_bytes(b"---\nname: x\n---\n\xff\xfe fact body")
+    assert ingest.read_md(bad) == ""
+    assert "fact.md" in capsys.readouterr().err
+
+
+def test_read_md_reads_a_normal_file_and_skips_a_missing_one(tmp_path):
+    """TC2 — normal text comes back as-is; a vanished file reads as empty."""
+    good = tmp_path / "ok.md"
+    good.write_text("тіло факту", encoding="utf-8")
+    assert ingest.read_md(good) == "тіло факту"
+    assert ingest.read_md(tmp_path / "gone.md") == ""
+
+
+def test_main_routes_fact_and_import_reads_through_read_md():
+    """TC3 — no bare read_text left on the facts/import loops in main()."""
+    import inspect
+    src = inspect.getsource(ingest.main)
+    assert src.count("read_md(") >= 2
+    assert "read_text" not in src
