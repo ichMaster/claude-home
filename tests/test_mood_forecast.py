@@ -428,3 +428,27 @@ def test_save_claims_survives_an_interrupted_write(tmp_path, monkeypatch):
     monkeypatch.setattr(pathlib.Path, "write_text", real)
     assert len(mood.load_claims(date(2026, 11, 1), f)) == len(got), \
         "an interrupted write must not lose the earlier days"
+
+
+# --- t1327: a body line starting with a marker word is not a heading ----------------------
+
+def test_body_line_starting_with_marker_word_stays_in_its_block():
+    """TC1: «День …» mid-body (no colon) must not open a bogus ДЕНЬ block."""
+    got = mood.split_blocks("ВИСНОВОК: Тіло на піку.\nДень загалом буде легким, але без запасу.")
+    assert "ДЕНЬ" not in got
+    assert "День загалом буде легким" in got["ВИСНОВОК"]
+
+
+def test_marker_word_in_duha_body_does_not_overwrite_den():
+    """TC2: the v1 shape — a ДУГА line opening with «День» must not clobber ДЕНЬ."""
+    got = mood.split_blocks("ДЕНЬ\nспокійно.\n\nДУГА\nДень за днем напруга спадає, і це її пік.")
+    assert got["ДЕНЬ"] == "спокійно."
+    assert "День за днем" in got["ДУГА"]
+
+
+def test_existing_heading_shapes_still_parse():
+    """TC3: standalone heading, inline colon, decorated colon, body-below colon."""
+    got = mood.split_blocks("ПОКАЗНИКИ: фіз +90%\n**ВИСНОВОК:** Тіло на піку.")
+    assert got["ПОКАЗНИКИ"] == "фіз +90%" and got["ВИСНОВОК"] == "Тіло на піку."
+    got = mood.split_blocks("ВИСНОВОК:\nТіло на піку.")
+    assert got["ВИСНОВОК"] == "Тіло на піку."

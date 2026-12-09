@@ -77,7 +77,9 @@ CALL_TIMEOUT = 420      # the weighing and the writing are longer
 # The markers of every stage's answer. ДЕНЬ/ПРОГНОЗ/ДІЯ/ДУГА/ОСНОВА are the sent reading
 # since t1126; ДУГА/ПРОГНОЗИ/ВИПРАВЛЕНО belong to the pick and check stages; the rest are
 # the biorhythms, the reference and the older stages that still answer in this shape.
-_BLOCK_RE = re.compile(r"^[\s*#_>•·—-]*(ЧИТАННЯ|ДЕНЬ|ПРОГНОЗИ|ПРОГНОЗ|ДІЯ|ДУГА|ОСНОВА|ВИПРАВЛЕНО|КОРОТКО|ГОЛОВНЕ|ФАКТИ|ПІДСУМОК|ІСТОРІЯ|НАСАМКІНЕЦЬ|ЧОМУ|ПРАВКИ|ОЦІНКА|ПОКАЗНИКИ|ВИСНОВОК)[\s*_#]*:?[\s*_#]*(.*)$",
+# A marker is a heading only with a colon (inline text after it) or standing alone on its
+# line — a body sentence that merely opens with «День …» must stay body text (t1327).
+_BLOCK_RE = re.compile(r"^[\s*#_>•·—-]*(ЧИТАННЯ|ДЕНЬ|ПРОГНОЗИ|ПРОГНОЗ|ДІЯ|ДУГА|ОСНОВА|ВИПРАВЛЕНО|КОРОТКО|ГОЛОВНЕ|ФАКТИ|ПІДСУМОК|ІСТОРІЯ|НАСАМКІНЕЦЬ|ЧОМУ|ПРАВКИ|ОЦІНКА|ПОКАЗНИКИ|ВИСНОВОК)(?:[ \t*_#]*:[\s*_#]*(.*)|[ \t*_#]*)$",
                        re.IGNORECASE | re.MULTILINE)
 _ID_RE = re.compile(r"[A-Za-zА-Яа-яІіЇїЄєҐґ0-9_-]+")
 
@@ -123,7 +125,7 @@ def split_blocks(text: str) -> dict[str, str]:
     blocks: dict[str, str] = {}
     for i, m in enumerate(marks):
         end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
-        inline, below = m.group(2).strip(), text[m.end():end].strip()
+        inline, below = (m.group(2) or "").strip(), text[m.end():end].strip()
         blocks[m.group(1).upper()] = "\n\n".join(p for p in (inline, below) if p).strip()
     return blocks
 
