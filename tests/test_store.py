@@ -627,3 +627,45 @@ def test_next_weekend_on_sunday_is_next_week_unlike_bare_weekend(monkeypatch):
     period, _ = store.parse_period("на вихідних")      # the t1233 answer is untouched
     _, start, end = period
     assert start == store.date(2026, 12, 12) and end == store.date(2026, 12, 13)
+
+
+# --- t1329: a malformed-but-valid event line is skipped, never fatal -----------------------
+
+def _log_lines(tmp_path, monkeypatch, lines):
+    log = tmp_path / "tasks.jsonl"
+    log.write_text("\n".join(json.dumps(l, ensure_ascii=False) for l in lines) + "\n",
+                   encoding="utf-8")
+    monkeypatch.setattr(store, "LOG", log)
+    return log
+
+
+def test_link_without_event_keys_does_not_brick_replay(tmp_path, monkeypatch):
+    """TC1 — the regression: the append-only log makes this crash permanent."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t001", "title": "тест", "ts": "2026-12-01T10:00:00+02:00"},
+        {"op": "link", "id": "t001"},
+        {"op": "done", "id": "t001", "ts": "2026-12-02T10:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert tasks["t001"]["status"] == "done"
+    assert tasks["t001"].get("events", []) == []
+
+
+def test_add_without_ts_is_skipped_others_apply(tmp_path, monkeypatch):
+    """TC2 — a broken add vanishes; the rest of the log still replays."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t001", "title": "битий"},
+        {"op": "add", "id": "t002", "title": "цілий", "ts": "2026-12-01T10:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert "t001" not in tasks
+    assert tasks["t002"]["status"] == "open"
+
+
+def test_unhashable_id_is_skipped(tmp_path, monkeypatch):
+    """TC3 — edge: id that cannot key a dict must not raise TypeError."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": {"x": 1}, "title": "сміття", "ts": "2026-12-01T10:00:00+02:00"},
+        {"op": "add", "id": "t002", "title": "цілий", "ts": "2026-12-01T10:00:00+02:00"},
+    ])
+    assert "t002" in store.state()

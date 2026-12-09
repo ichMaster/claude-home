@@ -230,46 +230,59 @@ def state():
         except Exception:
             continue
         tid, op = e.get("id"), e.get("op")
-        if op == "add":
-            tasks[tid] = {k: v for k, v in e.items() if k not in ("op",)}
-            tasks[tid]["status"] = "open"
-            tasks[tid]["created"] = e["ts"]
-        elif tid in tasks:
-            if op == "done":
-                tasks[tid]["status"] = "done"; tasks[tid]["closed"] = e["ts"]
-            elif op == "cancel":
-                tasks[tid]["status"] = "cancelled"; tasks[tid]["closed"] = e["ts"]
-            elif op == "defer":
-                tasks[tid]["due"] = e.get("due"); tasks[tid]["status"] = "open"
-                if "period" in e:      # old defer events carry no period key (t1075)
-                    tasks[tid]["period"] = e["period"]
-            elif op == "start":
-                runs = tasks[tid].setdefault("runs", [])
-                # a second start on a running task is a no-op: stop/done close only the
-                # last run, so a second open run would count time forever (t1166)
-                if not (runs and runs[-1]["to"] is None):
-                    runs.append({"from": e["ts"], "to": None})
-                tasks[tid]["running"] = True
-            elif op == "stop":
-                runs = tasks[tid].setdefault("runs", [])
-                if runs and runs[-1]["to"] is None:
-                    runs[-1]["to"] = e["ts"]
-                tasks[tid]["running"] = False
-            elif op == "link":
-                tasks[tid].setdefault("events", []).append(
-                    {"event": e["event"], "start": e["start"], "end": e["end"],
-                     "calendar": e.get("calendar", "noos"),
-                     "kind": e.get("kind", "plan")})      # plan = booked, fact = happened
-            elif op == "unlink":
-                tasks[tid]["events"] = [x for x in tasks[tid].get("events", [])
-                                        if x["event"] != e["event"]]
-            elif op == "block":
-                tasks[tid]["block"] = bool(e.get("block"))
-            elif op == "edit":
-                tasks[tid].update({k: v for k, v in e.items()
-                                   if k in ("title", "project", "due", "estimate",
-                                            "energy", "period", "block")})
+        try:
+            _apply(tasks, tid, op, e)
+        except (KeyError, TypeError) as exc:
+            # one malformed-but-valid line must not brick every replay: the log is
+            # append-only, so a crash here is permanent — skip and warn, the same
+            # convention facts.py got in t1313 (t1329)
+            print(f"журнал задач: пропускаю подію без поля {exc}: {line[:80]}",
+                  file=sys.stderr)
     return tasks
+
+
+def _apply(tasks, tid, op, e):
+    """Apply one replayed event; raises KeyError/TypeError on a malformed line."""
+    if op == "add":
+        created = e["ts"]           # before the insert: a half-added task must not survive
+        tasks[tid] = {k: v for k, v in e.items() if k not in ("op",)}
+        tasks[tid]["status"] = "open"
+        tasks[tid]["created"] = created
+    elif tid in tasks:
+        if op == "done":
+            tasks[tid]["status"] = "done"; tasks[tid]["closed"] = e["ts"]
+        elif op == "cancel":
+            tasks[tid]["status"] = "cancelled"; tasks[tid]["closed"] = e["ts"]
+        elif op == "defer":
+            tasks[tid]["due"] = e.get("due"); tasks[tid]["status"] = "open"
+            if "period" in e:      # old defer events carry no period key (t1075)
+                tasks[tid]["period"] = e["period"]
+        elif op == "start":
+            runs = tasks[tid].setdefault("runs", [])
+            # a second start on a running task is a no-op: stop/done close only the
+            # last run, so a second open run would count time forever (t1166)
+            if not (runs and runs[-1]["to"] is None):
+                runs.append({"from": e["ts"], "to": None})
+            tasks[tid]["running"] = True
+        elif op == "stop":
+            runs = tasks[tid].setdefault("runs", [])
+            if runs and runs[-1]["to"] is None:
+                runs[-1]["to"] = e["ts"]
+            tasks[tid]["running"] = False
+        elif op == "link":
+            tasks[tid].setdefault("events", []).append(
+                {"event": e["event"], "start": e["start"], "end": e["end"],
+                 "calendar": e.get("calendar", "noos"),
+                 "kind": e.get("kind", "plan")})      # plan = booked, fact = happened
+        elif op == "unlink":
+            tasks[tid]["events"] = [x for x in tasks[tid].get("events", [])
+                                    if x["event"] != e["event"]]
+        elif op == "block":
+            tasks[tid]["block"] = bool(e.get("block"))
+        elif op == "edit":
+            tasks[tid].update({k: v for k, v in e.items()
+                               if k in ("title", "project", "due", "estimate",
+                                        "energy", "period", "block")})
 
 
 def next_id(tasks):
