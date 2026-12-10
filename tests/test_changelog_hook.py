@@ -54,3 +54,29 @@ def test_plain_mutation_still_logged_with_verb():
     """TC5: nothing regressed for the simple case."""
     res = bash("rm -rf build")
     assert res is not None and res[1] == "rm"
+
+
+# --- t1333: pure reads with stderr-to-/dev/null or read-only python stay unlogged -----------
+
+def test_dev_null_redirect_is_not_a_write():
+    """TC1 — the house idiom `… 2>/dev/null` used to log as «запис → /dev/null»."""
+    for cmd in ("grep -c error app.log 2>/dev/null", "cat file 2>/dev/null",
+                "ls -la 2>/dev/null", "find . -name '*.py' 2> /dev/null"):
+        assert bash(cmd) is None, cmd
+
+
+def test_readonly_python_calls_stay_unlogged():
+    """TC2 — a word inside a path or flag is not a mutating subcommand."""
+    for cmd in (".venv-voice/bin/python memory/facts.py list",
+                ".venv-voice/bin/python status/mood.py --facts"):
+        assert bash(cmd) is None, cmd
+
+
+def test_real_writes_still_logged():
+    """TC3 — the narrowing must not lose genuine writes."""
+    for cmd in ("some-tool 2>>err.log",
+                "tail -100 app.log > /tmp/out.txt",
+                ".venv-voice/bin/python memory/ingest.py",
+                '.venv-voice/bin/python memory/facts.py add "x"',
+                '.venv-voice/bin/python tasks/store.py add "x"'):
+        assert bash(cmd) is not None, cmd

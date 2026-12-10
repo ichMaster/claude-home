@@ -22,8 +22,10 @@ MUTATING = re.compile(
     r"|systemctl|loginctl|crontab|timedatectl|apt|apt-get|dpkg|snap|pip|pip3|npm|pnpm|yarn|cargo|go"
     r"|git|sqlite3|psql|mysql|docker|podman|tmux|kill|pkill|killall|virtualenv|curl|wget)\b"
     r"|\bsed\s+(-[a-zA-Z]*i|--in-place)"
-    r"|>>?\s*[^&\s]"
-    r"|\bpython\S*\s.*\b(ingest|facts|write|add|rm)\b"
+    r"|>>?\s*(?!/dev/null\b)[^&\s]"              # a redirect to the bit bucket is no write (t1333)
+    r"|\bpython\S*\s\S*ingest\b"                 # ingest.py always mutates the index
+    r"|\bpython\S*\s.*\s(write|add|rm)\b"        # a mutating subcommand as its own word, not
+                                                 # a substring of a path or flag (t1333)
 )
 # clearly harmless, even if it matched above
 READONLY = re.compile(
