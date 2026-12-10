@@ -24,12 +24,25 @@ model="$("$HOME/claude-home/.venv-voice/bin/python" -c "
 import sys; sys.path.insert(0,'$HOME/claude-home')
 from noosconf import conf
 print(conf('codereview.model','claude-fable-5'))")"
+# The unit's TimeoutStartSec kill SIGTERMs the whole cgroup, and a trap-less bash dies
+# before reaching the missing-report guard below — the same mode t1317 closed for the
+# digest/youtube/social scripts. claude runs in the background so `wait` is interruptible
+# and the trap can still notify; --quiet because this is the middle of the night (t1335).
+on_term() {
+  kill "${claude_pid:-}" 2>/dev/null
+  ./notify.sh --quiet "⚠️ Нічне ревʼю не завершилось — headless-сесію зупинено ззовні (таймаут юніта або зупинка)."
+  exit 143
+}
+trap on_term TERM INT
 claude -p "$(cat status/code-review-prompt.md)" \
   --model "$model" \
   --settings "$HOME/claude-home/status/digest-settings.json" \
   --allowedTools "Bash" "Read" "Edit" "Write" "Grep" "Glob" "Workflow" "Task" "Agent" \
-  --permission-mode acceptEdits
+  --permission-mode acceptEdits &
+claude_pid=$!
+wait "$claude_pid"
 status=$?
+trap - TERM INT
 
 # A review that wrote no scan report did nothing, whatever its exit code says. Without this
 # check the service reported success for every one of those eight nights and the gap only

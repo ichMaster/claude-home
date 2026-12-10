@@ -143,3 +143,18 @@ def test_social_term_kill_notifies(tmp_path):
     proc, sent = run_script_term(tmp_path, "social-headless.sh")
     assert proc.returncode != 0
     assert "⚠️" in sent
+
+
+def test_codereview_term_kill_notifies(tmp_path):
+    """t1335 (regression): the nightly review's unit timeout kill must notify too —
+    the other three headless scripts got the trap in t1317, this one was missed."""
+    proc, sent = run_script_term(tmp_path, "code-review-headless.sh")
+    assert proc.returncode != 0
+    assert "⚠️" in sent
+
+
+def test_failed_codereview_session_notifies_and_fails(tmp_path):
+    """t1335 TC2 (kept behaviour): a dead session with no report notifies and exits 1."""
+    res, sent = run_script(tmp_path, "code-review-headless.sh", 7)
+    assert res.returncode != 0
+    assert "не записало звіт" in sent
