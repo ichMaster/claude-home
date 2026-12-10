@@ -669,3 +669,75 @@ def test_unhashable_id_is_skipped(tmp_path, monkeypatch):
         {"op": "add", "id": "t002", "title": "цілий", "ts": "2026-12-01T10:00:00+02:00"},
     ])
     assert "t002" in store.state()
+
+
+# --- t1331: a JSON-valid non-object line is skipped, never fatal ----------------------------
+
+def _raw_log(tmp_path, monkeypatch, raw_lines):
+    log = tmp_path / "tasks.jsonl"
+    log.write_text("\n".join(raw_lines) + "\n", encoding="utf-8")
+    monkeypatch.setattr(store, "LOG", log)
+    return log
+
+
+def test_null_line_is_skipped_others_apply(tmp_path, monkeypatch, capsys):
+    """TC1 — the regression: a `null` line must not brick the whole replay."""
+    _raw_log(tmp_path, monkeypatch, [
+        '{"op": "add", "id": "t001", "title": "перша", "ts": "2026-12-01T10:00:00+02:00"}',
+        'null',
+        '{"op": "add", "id": "t002", "title": "друга", "ts": "2026-12-01T11:00:00+02:00"}',
+    ])
+    tasks = store.state()
+    assert tasks["t001"]["status"] == "open" and tasks["t002"]["status"] == "open"
+    assert "пропускаю" in capsys.readouterr().err
+
+
+def test_non_object_json_lines_are_skipped(tmp_path, monkeypatch):
+    """TC2 — numbers, strings and arrays parse as JSON but are not events."""
+    _raw_log(tmp_path, monkeypatch, [
+        '123', '"text"', '[1, 2]',
+        '{"op": "add", "id": "t002", "title": "цілий", "ts": "2026-12-01T10:00:00+02:00"}',
+    ])
+    assert "t002" in store.state()
+
+
+def test_log_of_only_non_objects_replays_empty(tmp_path, monkeypatch):
+    """TC3 — edge: nothing valid means empty state, not a crash."""
+    _raw_log(tmp_path, monkeypatch, ['null', '7', '[]'])
+    assert store.state() == {}
+
+
+# --- t1332: a malformed add (null/int id, missing title) must not poison state --------------
+
+def test_add_with_null_id_is_skipped_next_id_works(tmp_path, monkeypatch):
+    """TC1 — the regression: tasks[None] used to crash next_id forever."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": None, "title": "сирота", "ts": "2026-12-01T10:00:00+02:00"},
+        {"op": "add", "id": "t002", "title": "цілий", "ts": "2026-12-01T10:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert None not in tasks
+    assert store.next_id(tasks) == "t003"
+
+
+def test_add_with_numeric_id_is_skipped(tmp_path, monkeypatch):
+    """TC2 — a number is not an id; re.fullmatch on it used to raise TypeError."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": 7, "title": "число", "ts": "2026-12-01T10:00:00+02:00"},
+        {"op": "add", "id": "t002", "title": "цілий", "ts": "2026-12-01T10:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert 7 not in tasks
+    assert store.next_id(tasks) == "t003"
+
+
+def test_add_without_title_is_skipped_list_and_find_work(tmp_path, monkeypatch):
+    """TC3 — a title-less task used to KeyError every list/md and by-title lookup."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t001", "ts": "2026-12-01T10:00:00+02:00"},
+        {"op": "add", "id": "t002", "title": "цілий", "ts": "2026-12-01T10:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert "t001" not in tasks
+    assert store.find(tasks, "цілий") == "t002"
+    assert all(store.fmt(t, tid) for tid, t in tasks.items())

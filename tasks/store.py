@@ -229,6 +229,12 @@ def state():
             e = json.loads(line)
         except Exception:
             continue
+        if not isinstance(e, dict):
+            # valid JSON that is not an object (null, a number, a list) has no .get —
+            # the same skip-and-warn convention as a malformed event (t1331)
+            print(f"журнал задач: пропускаю не-об'єктний рядок: {line[:80]}",
+                  file=sys.stderr)
+            continue
         tid, op = e.get("id"), e.get("op")
         try:
             _apply(tasks, tid, op, e)
@@ -244,7 +250,11 @@ def state():
 def _apply(tasks, tid, op, e):
     """Apply one replayed event; raises KeyError/TypeError on a malformed line."""
     if op == "add":
+        if not isinstance(tid, str):
+            # a null/numeric id would poison state: next_id() fullmatches every key (t1332)
+            raise TypeError("id")
         created = e["ts"]           # before the insert: a half-added task must not survive
+        e["title"]                  # no title: list/find would KeyError on the task (t1332)
         tasks[tid] = {k: v for k, v in e.items() if k not in ("op",)}
         tasks[tid]["status"] = "open"
         tasks[tid]["created"] = created
