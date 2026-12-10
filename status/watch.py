@@ -138,6 +138,10 @@ def main():
         newstate[pid] = {"sig": sig, "sev": sev,
                          "sent": now if any(x[1] is p for x in send) else prev.get("sent", 0)}
 
+    # a probe absent from this run (argv subset, or dropped by a torn run.sh cache) keeps
+    # its old entry — replacing the file wholesale re-fired every warn next tick (t1334)
+    newstate = {**state, **newstate}
+
     if not send:
         save_state(newstate)
         print("тихо")

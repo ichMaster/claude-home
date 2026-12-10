@@ -196,3 +196,32 @@ def test_a_broken_configured_list_falls_back_to_the_default():
     nothing reads as "run.sh died" and is reported as a failure."""
     for bad in ([], "alarm", {}, None, ["", "  "]):
         assert watch.probe_list([], bad) == DEFAULT
+
+
+# --- t1334: a partial run must not wipe the other probes' dedup state ------------------------
+
+def test_partial_run_keeps_other_probes_state(monkeypatch, tmp_path):
+    """TC1+TC2 — regression: `./status/watch.py auth` used to erase every other probe's
+    signature and sent clock, re-firing all active warns on the next timer tick."""
+    st = tmp_path / "watch.json"
+    st.write_text(json.dumps({"alarm": {"sig": "a1", "sev": "warn", "sent": 123.0}}))
+    monkeypatch.setattr(watch, "STATE", st)
+    calls = []
+    monkeypatch.setattr(watch, "run_bounded", fake_run(WARN, 0, calls))
+    monkeypatch.setattr(watch.sys, "exit", lambda *a: None)
+    watch.main()
+    saved = json.loads(st.read_text())
+    assert saved["alarm"] == {"sig": "a1", "sev": "warn", "sent": 123.0}
+    assert saved["loe"]["sig"] == "s1|u1"
+
+
+def test_probe_in_run_still_gets_fresh_state(monkeypatch, tmp_path):
+    """TC3 — a probe present in the run is replaced, not merged stale-first."""
+    st = tmp_path / "watch.json"
+    st.write_text(json.dumps({"loe": {"sig": "old", "sev": "info", "sent": 1.0}}))
+    monkeypatch.setattr(watch, "STATE", st)
+    calls = []
+    monkeypatch.setattr(watch, "run_bounded", fake_run(WARN, 0, calls))
+    monkeypatch.setattr(watch.sys, "exit", lambda *a: None)
+    watch.main()
+    assert json.loads(st.read_text())["loe"]["sig"] == "s1|u1"
