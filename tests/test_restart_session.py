@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run_script(tmp_path, mode, systemctl_rc, pgrep_pids):
+def run_script(tmp_path, mode, systemctl_rc, pgrep_pids, seed_handoff=False):
     """Drive the real script with HOME in tmp and stubbed systemctl/pgrep/sleep on PATH."""
     home = tmp_path
     ch = home / "claude-home"
@@ -38,6 +38,8 @@ def run_script(tmp_path, mode, systemctl_rc, pgrep_pids):
     for f in (ch / "notify.sh", vbin / "python",
               lbin / "systemctl", lbin / "pgrep", lbin / "sleep"):
         f.chmod(0o755)
+    if seed_handoff:
+        (ch / "memory" / "handoff.md").write_text("застаріла записка\n", encoding="utf-8")
 
     proc = subprocess.run(
         ["bash", str(ROOT / "restart-session.sh"), mode],
@@ -76,3 +78,29 @@ def test_a_changed_pid_is_reported_as_success(tmp_path):
 
 def test_restart_session_sh_parses():
     subprocess.run(["bash", "-n", str(ROOT / "restart-session.sh")], check=True)
+
+
+# --- t1340: a stranded handoff note must not survive into a later restart --------------------
+
+def test_failed_restart_clears_the_handoff_note(tmp_path):
+    """TC1 — the note was built for a restart that did not happen; the conversation it
+    summarizes is still live, so keeping the file arms a stale «Естафета» for the next
+    unattended start (start.sh injects any handoff.md unconditionally)."""
+    _, _, ch = run_script(tmp_path, "--summary", systemctl_rc=1, pgrep_pids="111 111",
+                          seed_handoff=True)
+    assert not (ch / "memory" / "handoff.md").exists()
+
+
+def test_fresh_restart_clears_a_stale_note(tmp_path):
+    """TC2 — a clean slate must be clean: only --summary writes a note, for its own
+    immediately-following restart; one found here is a stranded leftover."""
+    _, _, ch = run_script(tmp_path, "--fresh", systemctl_rc=0, pgrep_pids="111 222",
+                          seed_handoff=True)
+    assert not (ch / "memory" / "handoff.md").exists()
+
+
+def test_continue_restart_clears_a_stale_note(tmp_path):
+    """TC3 — --continue keeps the whole conversation; a leftover note is stale by definition."""
+    _, _, ch = run_script(tmp_path, "--continue", systemctl_rc=0, pgrep_pids="111 222",
+                          seed_handoff=True)
+    assert not (ch / "memory" / "handoff.md").exists()

@@ -38,9 +38,13 @@ if [ "$mode" = "--summary" ]; then
     what="з контекстом: записка не склалась, розмову збережено"
   fi
 elif [ "$mode" = "--fresh" ]; then
+  # only --summary writes a note, for its own immediately-following restart — one found
+  # here is a stranded leftover, and start.sh would inject it as «Естафета» (t1340)
+  rm -f "$HOME/claude-home/memory/handoff.md"
   touch "$HOME/claude-home/.fresh"
   what="з чистого аркуша"
 else
+  rm -f "$HOME/claude-home/memory/handoff.md"
   rm -f "$HOME/claude-home/.fresh"
   what="з контекстом"
 fi
@@ -51,7 +55,9 @@ sleep 3
 # success — with .fresh still armed for the next unattended start (t1310)
 old_pid=$(pgrep -u "$USER" -of "claude --remote-control home" || true)
 if ! systemctl --user restart claude-home; then
-  rm -f "$HOME/claude-home/.fresh"
+  # the note was built for a restart that did not happen: the conversation it summarizes
+  # is still live, and left behind it would arm a stale «Естафета» (t1340)
+  rm -f "$HOME/claude-home/.fresh" "$HOME/claude-home/memory/handoff.md"
   "$HOME/claude-home/notify.sh" "Перезапуск не вдався: systemctl restart повернув помилку, стара сесія лишилась як була. Глянь systemctl --user status claude-home. — Ноос"
   exit 1
 fi
@@ -70,7 +76,7 @@ if [ -n "$new_pid" ] && [ "$new_pid" != "$old_pid" ]; then
   fi
   "$HOME/claude-home/notify.sh" $quiet "Сесія перезапущена $what.$note $facts — у системній підказці. — Ноос"
 else
-  rm -f "$HOME/claude-home/.fresh"
+  rm -f "$HOME/claude-home/.fresh" "$HOME/claude-home/memory/handoff.md"
   "$HOME/claude-home/notify.sh" "Перезапуск не вдався: процес claude не піднявся. Глянь tmux attach -t claude. — Ноос"
   exit 1
 fi

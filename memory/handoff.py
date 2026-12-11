@@ -130,10 +130,18 @@ def main() -> None:
         sys.exit(f"не вдалося скласти записку (код {res.returncode}): "
                  f"{(note or res.stderr or '')[:200]}")
 
-    OUT.write_text(
-        f"<!-- handoff written {datetime.now().isoformat(timespec='seconds')} "
-        f"from {latest.stem} -->\n\n{note[:MAX_CHARS]}\n", encoding="utf-8")
+    write_note(note, latest.stem)
     print(f"{OUT} — {len(note)} символів із {len(turns)} реплік")
+
+
+def write_note(note, src):
+    """Write the note atomically: a death mid-write must not strand a torn half-note at
+    the path start.sh injects into the next session's system prompt (t1340)."""
+    tmp = OUT.with_name(OUT.name + ".tmp")
+    tmp.write_text(
+        f"<!-- handoff written {datetime.now().isoformat(timespec='seconds')} "
+        f"from {src} -->\n\n{note[:MAX_CHARS]}\n", encoding="utf-8")
+    tmp.replace(OUT)
 
 
 if __name__ == "__main__":

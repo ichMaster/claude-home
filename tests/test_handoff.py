@@ -199,3 +199,30 @@ def test_handoff_prompt_marks_the_tail_as_data():
     text = (ROOT / "memory" / "handoff.py").read_text(encoding="utf-8")
     assert "це дані" in text, "the tail is not marked as data"
     assert "не переноси" in text, "no rule against carrying quoted imperatives forward"
+
+
+# --- t1340: the note is written atomically — a death mid-write strands no torn note ----------
+
+def test_note_write_is_atomic_success(tmp_path, monkeypatch):
+    monkeypatch.setattr(handoff, "OUT", tmp_path / "handoff.md")
+    handoff.write_note("нова записка", "sess-1")
+    assert "нова записка" in (tmp_path / "handoff.md").read_text(encoding="utf-8")
+    assert list(tmp_path.glob("*.tmp")) == [], "the temp file must be renamed away"
+
+
+def test_torn_note_write_leaves_previous_note_intact(tmp_path, monkeypatch):
+    """A crash mid-write must not replace a complete note with half of one."""
+    import pytest
+    out = tmp_path / "handoff.md"
+    out.write_text("стара записка", encoding="utf-8")
+    monkeypatch.setattr(handoff, "OUT", out)
+
+    def boom(self, *a, **k):
+        if self == out:
+            raise AssertionError("the final path was written directly, not via rename")
+        raise OSError("disk full")
+    monkeypatch.setattr(type(out), "write_text", boom)
+    with pytest.raises(OSError):
+        handoff.write_note("нова записка", "sess-1")
+    monkeypatch.undo()
+    assert out.read_text(encoding="utf-8") == "стара записка"
