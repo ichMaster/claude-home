@@ -80,3 +80,23 @@ def test_real_writes_still_logged():
                 '.venv-voice/bin/python memory/facts.py add "x"',
                 '.venv-voice/bin/python tasks/store.py add "x"'):
         assert bash(cmd) is not None, cmd
+
+
+# --- t1336: the t1333 narrowing must not lose facts.py pin or a `-m` ingest run --------------
+
+def test_facts_pin_is_logged():
+    """TC1 — pin rewrites a fact file and changes what enters the system prompt."""
+    assert bash(".venv-voice/bin/python memory/facts.py pin a1b2 2") is not None
+
+
+def test_module_ingest_is_logged():
+    """TC2 — `python -m memory.ingest` mutates the index exactly like ingest.py."""
+    assert bash("python3 -m memory.ingest --rebuild") is not None
+
+
+def test_widening_keeps_reads_unlogged():
+    """TC3 — edge: the t1333 reads stay reads, and a --pin flag is not a subcommand."""
+    for cmd in (".venv-voice/bin/python memory/facts.py list",
+                ".venv-voice/bin/python status/mood.py --facts",
+                "python3 tool.py --pin 2>/dev/null"):
+        assert bash(cmd) is None, cmd
