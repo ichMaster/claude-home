@@ -226,7 +226,10 @@ def fixed_text(fixes: str) -> str:
     for line in fixes.splitlines():
         if line.startswith("## "):
             h = line.lower()
-            drop = any(w in h for w in ("left open", "не виправ", "відкрит"))
+            # "not fixed" / "unfixed": the 2026-12-03 report's heading variant kept three
+            # genuinely open Lows out of the backlog (t1338)
+            drop = any(w in h for w in ("left open", "не виправ", "відкрит",
+                                        "not fixed", "unfixed"))
         if not drop:
             out.append(line)
     return "\n".join(out)

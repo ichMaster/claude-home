@@ -414,3 +414,35 @@ def test_the_ukrainian_left_open_heading_is_recognized(tmp_path):
         encoding="utf-8")
     lows = changes.open_lows(changes.review_nights(tmp_path))
     assert any("/zirka" in low["title"] for low in lows)
+
+
+# --- t1338: a left-open section titled «not fixed» must not count as fixed -------------------
+
+def test_deliberately_not_fixed_heading_keeps_lows_open(tmp_path):
+    """TC1 — the real 2026-12-03 report's heading variant: naming is not fixing (t1206)."""
+    (tmp_path / "2026-11-01-scan.md").write_text(SCAN, encoding="utf-8")
+    (tmp_path / "2026-11-01-fixes.md").write_text(
+        "# Fixes\n\n## Medium\n\nfixed M1 and M2.\n\n"
+        "## Reported, deliberately not fixed (Low)\n\n"
+        "- `panel/data.py:50` — L1 — a naive timestamp\n", encoding="utf-8")
+    lows = changes.open_lows(changes.review_nights(tmp_path))
+    assert len(lows) == 1, "a Low named under «not fixed» is still open"
+
+
+def test_unfixed_heading_keeps_lows_open(tmp_path):
+    """TC2 — the shorter spelling of the same heading."""
+    (tmp_path / "2026-11-01-scan.md").write_text(SCAN, encoding="utf-8")
+    (tmp_path / "2026-11-01-fixes.md").write_text(
+        "# Fixes\n\n## Unfixed (Low)\n\n- L1 — a naive timestamp (panel/data.py:50)\n",
+        encoding="utf-8")
+    lows = changes.open_lows(changes.review_nights(tmp_path))
+    assert len(lows) == 1
+
+
+def test_a_low_fixed_under_a_medium_heading_still_suppressed(tmp_path):
+    """TC3 — edge: the widening must not resurrect t1110 — a real fix still counts."""
+    (tmp_path / "2026-11-01-scan.md").write_text(SCAN, encoding="utf-8")
+    (tmp_path / "2026-11-01-fixes.md").write_text(
+        "# Fixes\n\n## Medium\n\nПолагоджено: L1 — a naive timestamp (panel/data.py:50).\n",
+        encoding="utf-8")
+    assert changes.open_lows(changes.review_nights(tmp_path)) == []
