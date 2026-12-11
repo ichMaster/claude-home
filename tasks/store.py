@@ -254,7 +254,10 @@ def _apply(tasks, tid, op, e):
             # a null/numeric id would poison state: next_id() fullmatches every key (t1332)
             raise TypeError("id")
         created = e["ts"]           # before the insert: a half-added task must not survive
-        e["title"]                  # no title: list/find would KeyError on the task (t1332)
+        if not isinstance(e["title"], str):
+            # no title: list/find would KeyError on the task (t1332); a null/numeric one
+            # would crash find() on .lower() for every by-title lookup (t1337)
+            raise TypeError("title")
         tasks[tid] = {k: v for k, v in e.items() if k not in ("op",)}
         tasks[tid]["status"] = "open"
         tasks[tid]["created"] = created
@@ -290,6 +293,9 @@ def _apply(tasks, tid, op, e):
         elif op == "block":
             tasks[tid]["block"] = bool(e.get("block"))
         elif op == "edit":
+            if "title" in e and not isinstance(e["title"], str):
+                # a null title here would poison a healthy task the same way (t1337)
+                raise TypeError("title")
             tasks[tid].update({k: v for k, v in e.items()
                                if k in ("title", "project", "due", "estimate",
                                         "energy", "period", "block")})

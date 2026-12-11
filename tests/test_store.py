@@ -741,3 +741,39 @@ def test_add_without_title_is_skipped_list_and_find_work(tmp_path, monkeypatch):
     assert "t001" not in tasks
     assert store.find(tasks, "цілий") == "t002"
     assert all(store.fmt(t, tid) for tid, t in tasks.items())
+
+
+# --- t1337: a non-string title in add/edit must not brick by-title lookups -------------------
+
+def test_add_with_null_title_is_skipped_find_works(tmp_path, monkeypatch):
+    """TC1 — the regression: one null title used to crash find() for every task."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t001", "title": "цілий", "ts": "2026-12-01T10:00:00+02:00"},
+        {"op": "add", "id": "t002", "title": None, "ts": "2026-12-01T11:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert "t002" not in tasks
+    assert store.find(tasks, "ціл") == "t001"
+
+
+def test_edit_with_null_title_is_skipped_task_keeps_name(tmp_path, monkeypatch):
+    """TC2 — a malformed edit must not poison a previously healthy task."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t001", "title": "цілий", "ts": "2026-12-01T10:00:00+02:00"},
+        {"op": "edit", "id": "t001", "title": None, "ts": "2026-12-01T12:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert tasks["t001"]["title"] == "цілий"
+    assert store.find(tasks, "ціл") == "t001"
+
+
+def test_numeric_title_skipped_and_string_edit_applies(tmp_path, monkeypatch):
+    """TC3 — edge: a numeric title is as poisonous as null; a real edit still works."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t001", "title": 7, "ts": "2026-12-01T10:00:00+02:00"},
+        {"op": "add", "id": "t002", "title": "старий", "ts": "2026-12-01T10:30:00+02:00"},
+        {"op": "edit", "id": "t002", "title": "новий", "ts": "2026-12-01T11:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert "t001" not in tasks
+    assert tasks["t002"]["title"] == "новий"
