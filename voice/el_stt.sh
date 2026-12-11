@@ -3,7 +3,7 @@
 set -euo pipefail
 cfg="$HOME/claude-home/.env.voice"
 [ -f "$cfg" ] || { echo "немає $cfg (потрібен ELEVENLABS_API_KEY)" >&2; exit 1; }
-set -a; . "$cfg"; set +a
+. "$(dirname "$0")/envload.sh" "$cfg"   # literal parse, never sourced (t1339)
 f="$1"; lang="${2:-ukr}"
 # the key travels on stdin (--config), never in argv — /proc is world-readable (t1309)
 resp=$(curl -sS --connect-timeout 10 --max-time 120 -X POST 'https://api.elevenlabs.io/v1/speech-to-text' \

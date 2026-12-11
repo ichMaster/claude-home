@@ -8,7 +8,7 @@ ov="${ELEVENLABS_VOICE_ID:-}"; osp="${ELEVENLABS_SPEED:-}"; ost="${ELEVENLABS_ST
 om="${ELEVENLABS_MODEL:-}"; osy="${ELEVENLABS_STYLE:-}"
 cfg="$HOME/claude-home/.env.voice"
 [ -f "$cfg" ] || { echo "немає $cfg" >&2; exit 1; }
-set -a; . "$cfg"; set +a
+. "$(dirname "$0")/envload.sh" "$cfg"   # literal parse, never sourced (t1339)
 [ -n "$ov" ] && ELEVENLABS_VOICE_ID="$ov"
 [ -n "$osp" ] && ELEVENLABS_SPEED="$osp"
 [ -n "$ost" ] && ELEVENLABS_STABILITY="$ost"

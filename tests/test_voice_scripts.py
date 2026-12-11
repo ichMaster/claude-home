@@ -64,3 +64,51 @@ def test_no_secret_in_curl_argv(script):
         head = cmd.split("<<<")[0]      # the here-string is stdin, not argv
         assert not re.search(r"(ELEVENLABS_API_KEY|DEEPGRAM_API_KEY)", head), \
             f"{script}: ключ в argv curl: {head}"
+
+
+# --- t1339: .env.voice is parsed literally, never sourced (the t1303 class) ------------------
+
+def load_env_and_report(tmp_path, cfg_text, probe_vars):
+    """Run the real loader against a crafted env file and echo the probe variables."""
+    cfg = tmp_path / ".env.voice"
+    cfg.write_text(cfg_text, encoding="utf-8")
+    script = (
+        "set -euo pipefail\n"
+        f'. "{ROOT}/voice/envload.sh" "{cfg}"\n'
+        + "".join(f'echo "{v}=${{{v}:-}}"\n' for v in probe_vars)
+    )
+    return subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                          cwd=tmp_path)
+
+
+def test_command_substitution_is_data_not_code(tmp_path):
+    """TC1 — a $() value must never execute with the caller's privileges."""
+    out = load_env_and_report(tmp_path, "PWN=$(touch pwned)\nGOOD_KEY=val\n",
+                              ["GOOD_KEY", "PWN"])
+    assert out.returncode == 0, out.stderr
+    assert not (tmp_path / "pwned").exists(), "the value executed as a command"
+    assert "GOOD_KEY=val" in out.stdout
+    assert "PWN=$(touch pwned)" in out.stdout
+
+
+def test_malformed_line_costs_the_line_not_the_channel(tmp_path):
+    """TC2 — the 2026-10-30 angle-bracket incident must not kill the voice layer."""
+    out = load_env_and_report(tmp_path, "A=1\nBAD=<id>\nnot a var line\nB=2\n", ["A", "B"])
+    assert out.returncode == 0, out.stderr
+    assert "A=1" in out.stdout and "B=2" in out.stdout
+
+
+def test_quotes_export_and_comments(tmp_path):
+    """TC3 — edge: sourcing semantics kept for the common shapes a sourced file allowed."""
+    out = load_env_and_report(
+        tmp_path, "# comment\nexport K1=v1\nK2=\"x y\"\nK3='z'\n", ["K1", "K2", "K3"])
+    assert out.returncode == 0, out.stderr
+    assert "K1=v1" in out.stdout and "K2=x y" in out.stdout and "K3=z" in out.stdout
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_env_file_is_never_sourced(script):
+    """TC4 — the regression pin: no script may source the secrets file as code again."""
+    text = (ROOT / script).read_text()
+    assert '. "$cfg"' not in text and 'source "$cfg"' not in text, \
+        f"{script}: .env.voice є кодом, а має бути даними"

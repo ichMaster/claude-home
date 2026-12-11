@@ -3,7 +3,7 @@
 set -euo pipefail
 cfg="$HOME/claude-home/.env.voice"
 [ -f "$cfg" ] || { echo "немає $cfg (потрібен DEEPGRAM_API_KEY)" >&2; exit 1; }
-set -a; . "$cfg"; set +a
+. "$(dirname "$0")/envload.sh" "$cfg"   # literal parse, never sourced (t1339)
 f="$1"; lang="${2:-uk}"; model="${3:-${DEEPGRAM_MODEL:-nova-3}}"
 
 # Deepgram drops the first word when speech starts immediately — pad with silence
