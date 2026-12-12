@@ -777,3 +777,81 @@ def test_numeric_title_skipped_and_string_edit_applies(tmp_path, monkeypatch):
     tasks = store.state()
     assert "t001" not in tasks
     assert tasks["t002"]["title"] == "новий"
+
+
+# --- t1341: field values are validated at replay — bad ones must not crash fmt()/minutes() ---
+
+def _fmt_all(tasks):
+    """fmt() over every surviving task — this is where the bad values used to crash."""
+    return [store.fmt(v, k) for k, v in tasks.items()]
+
+
+def test_add_with_junk_due_is_skipped_list_works(tmp_path, monkeypatch):
+    """TC1 — the regression: one non-ISO due used to crash every list/md/spent."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t001", "title": "цілий", "ts": "2026-12-01T10:00:00+02:00"},
+        {"op": "add", "id": "t002", "title": "битий", "due": "junk",
+         "ts": "2026-12-01T11:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert "t002" not in tasks
+    assert any("цілий" in line for line in _fmt_all(tasks))
+
+
+def test_defer_with_junk_due_is_skipped_task_keeps_due(tmp_path, monkeypatch):
+    """TC2 — a malformed defer must not poison a previously healthy task."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t001", "title": "цілий", "due": "2026-12-20",
+         "ts": "2026-12-01T10:00:00+02:00"},
+        {"op": "defer", "id": "t001", "due": "junk", "ts": "2026-12-01T12:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert tasks["t001"]["due"] == "2026-12-20"
+    _fmt_all(tasks)
+
+
+def test_add_with_bad_period_or_runs_is_skipped(tmp_path, monkeypatch):
+    """TC3 — a string period used to crash the unpack, an int runs the minutes() loop."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t001", "title": "цілий", "ts": "2026-12-01T10:00:00+02:00"},
+        {"op": "add", "id": "t002", "title": "період", "period": "x",
+         "ts": "2026-12-01T11:00:00+02:00"},
+        {"op": "add", "id": "t003", "title": "запуски", "runs": 5,
+         "ts": "2026-12-01T11:30:00+02:00"},
+    ])
+    tasks = store.state()
+    assert "t002" not in tasks and "t003" not in tasks
+    _fmt_all(tasks)
+    for t in tasks.values():
+        store.minutes(t)
+
+
+def test_link_with_null_start_is_skipped(tmp_path, monkeypatch):
+    """TC4 — a null start used to crash every event listing with a NoneType subscript."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t001", "title": "цілий", "ts": "2026-12-01T10:00:00+02:00"},
+        {"op": "link", "id": "t001", "event": "ev1", "start": None, "end": None,
+         "ts": "2026-12-01T12:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert tasks["t001"].get("events", []) == []
+    _fmt_all(tasks)
+
+
+def test_valid_values_still_apply(tmp_path, monkeypatch):
+    """TC5 — edge: well-formed due/period/runs/link values replay exactly as before."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t001", "title": "справжній", "due": "2026-12-20",
+         "runs": [{"from": "2026-12-01T10:00:00+02:00", "to": "2026-12-01T11:00:00+02:00"}],
+         "ts": "2026-12-01T10:00:00+02:00"},
+        {"op": "defer", "id": "t001", "due": None,
+         "period": ["вихідні", "2026-12-19", "2026-12-20"],
+         "ts": "2026-12-01T12:00:00+02:00"},
+        {"op": "link", "id": "t001", "event": "ev1", "start": "2026-12-19T10:00:00+02:00",
+         "end": "2026-12-19T11:00:00+02:00", "ts": "2026-12-01T13:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert tasks["t001"]["period"] == ["вихідні", "2026-12-19", "2026-12-20"]
+    assert tasks["t001"]["events"][0]["event"] == "ev1"
+    assert store.minutes(tasks["t001"]) == 60
+    _fmt_all(tasks)

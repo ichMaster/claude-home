@@ -247,6 +247,35 @@ def state():
     return tasks
 
 
+def _check_values(e):
+    """Raise TypeError on a value that would crash fmt()/minutes() after replay (t1341).
+
+    The ids and titles are guarded (t1329/t1331/t1332/t1337), but a non-ISO due, a string
+    period, an int runs or a null link bound passed replay and then crashed every list,
+    md, spent and post-append write_view — permanently, the log being append-only.
+    """
+    due = e.get("due")
+    if due is not None:
+        if not isinstance(due, str):
+            raise TypeError("due")
+        try:
+            date.fromisoformat(due)
+        except ValueError:
+            raise TypeError("due")
+    period = e.get("period")
+    if period is not None:
+        if not (isinstance(period, list) and len(period) == 3
+                and all(isinstance(x, str) for x in period)):
+            raise TypeError("period")
+        try:
+            date.fromisoformat(period[1]); date.fromisoformat(period[2])
+        except ValueError:
+            raise TypeError("period")
+    for key in ("runs", "events"):
+        if e.get(key) is not None and not isinstance(e[key], list):
+            raise TypeError(key)
+
+
 def _apply(tasks, tid, op, e):
     """Apply one replayed event; raises KeyError/TypeError on a malformed line."""
     if op == "add":
@@ -254,6 +283,7 @@ def _apply(tasks, tid, op, e):
             # a null/numeric id would poison state: next_id() fullmatches every key (t1332)
             raise TypeError("id")
         created = e["ts"]           # before the insert: a half-added task must not survive
+        _check_values(e)
         if not isinstance(e["title"], str):
             # no title: list/find would KeyError on the task (t1332); a null/numeric one
             # would crash find() on .lower() for every by-title lookup (t1337)
@@ -267,6 +297,7 @@ def _apply(tasks, tid, op, e):
         elif op == "cancel":
             tasks[tid]["status"] = "cancelled"; tasks[tid]["closed"] = e["ts"]
         elif op == "defer":
+            _check_values(e)       # before any mutation: a half-applied defer must not survive
             tasks[tid]["due"] = e.get("due"); tasks[tid]["status"] = "open"
             if "period" in e:      # old defer events carry no period key (t1075)
                 tasks[tid]["period"] = e["period"]
@@ -283,6 +314,9 @@ def _apply(tasks, tid, op, e):
                 runs[-1]["to"] = e["ts"]
             tasks[tid]["running"] = False
         elif op == "link":
+            if not (isinstance(e["start"], str) and isinstance(e["end"], str)):
+                # a null bound crashes every event listing with a NoneType subscript (t1341)
+                raise TypeError("start/end")
             tasks[tid].setdefault("events", []).append(
                 {"event": e["event"], "start": e["start"], "end": e["end"],
                  "calendar": e.get("calendar", "noos"),
@@ -296,6 +330,7 @@ def _apply(tasks, tid, op, e):
             if "title" in e and not isinstance(e["title"], str):
                 # a null title here would poison a healthy task the same way (t1337)
                 raise TypeError("title")
+            _check_values(e)
             tasks[tid].update({k: v for k, v in e.items()
                                if k in ("title", "project", "due", "estimate",
                                         "energy", "period", "block")})
