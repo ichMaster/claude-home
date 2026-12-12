@@ -6,7 +6,8 @@
 # Command names are [a-z0-9_] only; descriptions are Ukrainian — the user sees them.
 set -euo pipefail
 cd "$HOME/claude-home"
-set -a; . "$HOME/claude-home/.env.telegram"; set +a
+# the secrets file is data, not code: the shared literal loader, never sourced (t1345)
+. "$HOME/claude-home/voice/envload.sh" "$HOME/claude-home/.env.telegram"
 API="https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}"
 # the token travels on stdin (--config), never in argv — /proc is world-readable (t1309)
 tg() { curl -sS -m 20 -X POST --config - "${@:2}" <<< "url = \"$API/$1\""; }
