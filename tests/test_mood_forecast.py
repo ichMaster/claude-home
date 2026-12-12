@@ -452,3 +452,31 @@ def test_existing_heading_shapes_still_parse():
     assert got["ПОКАЗНИКИ"] == "фіз +90%" and got["ВИСНОВОК"] == "Тіло на піку."
     got = mood.split_blocks("ВИСНОВОК:\nТіло на піку.")
     assert got["ВИСНОВОК"] == "Тіло на піку."
+
+
+# --- t1343: a colon heading with its body below must not eat the newline ------------------
+
+def test_colon_heading_body_lines_stay_adjacent():
+    """TC1 — the regression: the swallowed newline manufactured a blank line in the block."""
+    got = mood.split_blocks("ОСНОВА:\nрядок один\nрядок два")
+    assert got["ОСНОВА"] == "рядок один\nрядок два"
+
+
+def test_colon_heading_basis_never_leaks_into_the_voice():
+    """TC2 — end-to-end: the tail of ОСНОВА stayed in the spoken copy."""
+    answer = ("ДЕНЬ\nСпокійно.\n\n"
+              "ОСНОВА:\nтранзитний Сатурн у квадраті (0.3°)\nМісяць у Стрільці, вікно 20:30")
+    message = mood.astro_message(date(2026, 12, 12), mood.forecast_parts(answer))
+    said = mood.spoken(message)
+    assert "Місяць у Стрільці" not in said, "ОСНОВА is text only"
+    assert "Спокійно." in said
+
+
+def test_t1327_heading_shapes_still_parse_after_the_narrowing():
+    """TC3 — edge: inline colon, decorated colon, body-below colon, standalone heading."""
+    got = mood.split_blocks("ПОКАЗНИКИ: фіз +90%\n**ВИСНОВОК:** Тіло на піку.")
+    assert got["ПОКАЗНИКИ"] == "фіз +90%" and got["ВИСНОВОК"] == "Тіло на піку."
+    got = mood.split_blocks("ВИСНОВОК:\nТіло на піку.")
+    assert got["ВИСНОВОК"] == "Тіло на піку."
+    got = mood.split_blocks("ДЕНЬ\nспокійно.\n\nДУГА\nДень за днем напруга спадає.")
+    assert got["ДЕНЬ"] == "спокійно."

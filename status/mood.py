@@ -79,7 +79,7 @@ CALL_TIMEOUT = 420      # the weighing and the writing are longer
 # the biorhythms, the reference and the older stages that still answer in this shape.
 # A marker is a heading only with a colon (inline text after it) or standing alone on its
 # line — a body sentence that merely opens with «День …» must stay body text (t1327).
-_BLOCK_RE = re.compile(r"^[\s*#_>•·—-]*(ЧИТАННЯ|ДЕНЬ|ПРОГНОЗИ|ПРОГНОЗ|ДІЯ|ДУГА|ОСНОВА|ВИПРАВЛЕНО|КОРОТКО|ГОЛОВНЕ|ФАКТИ|ПІДСУМОК|ІСТОРІЯ|НАСАМКІНЕЦЬ|ЧОМУ|ПРАВКИ|ОЦІНКА|ПОКАЗНИКИ|ВИСНОВОК)(?:[ \t*_#]*:[\s*_#]*(.*)|[ \t*_#]*)$",
+_BLOCK_RE = re.compile(r"^[\s*#_>•·—-]*(ЧИТАННЯ|ДЕНЬ|ПРОГНОЗИ|ПРОГНОЗ|ДІЯ|ДУГА|ОСНОВА|ВИПРАВЛЕНО|КОРОТКО|ГОЛОВНЕ|ФАКТИ|ПІДСУМОК|ІСТОРІЯ|НАСАМКІНЕЦЬ|ЧОМУ|ПРАВКИ|ОЦІНКА|ПОКАЗНИКИ|ВИСНОВОК)(?:[ \t*_#]*:[ \t*_#]*(.*)|[ \t*_#]*)$",
                        re.IGNORECASE | re.MULTILINE)
 _ID_RE = re.compile(r"[A-Za-zА-Яа-яІіЇїЄєҐґ0-9_-]+")
 
