@@ -413,3 +413,25 @@ def test_a_year_scope_span_repaired_forward_still_covers_its_real_window():
     out = mood2.wide_relevant([span], date(2027, 11, 10), cap=3)
     assert [e["bodies"] for e in out["period"]] == ["Плутон"]
     assert out["period"][0]["to"] == "2028-01-31", "the end belongs to the next year"
+
+
+# --- t1344: a span inverted inside one month is a plain swap, not a year-crossing ------------
+
+def test_a_same_month_inverted_span_is_swapped_and_covers_its_day():
+    """TC1 — the regression: the forward bump lost the covering background silently."""
+    span = {"scope": "місяць", "kind": "period", "from": "2026-11-20", "to": "2026-11-10",
+            "weight": 4, "bodies": "Венера", "meaning": "Переплутані межі.", "natal": None}
+    out = mood2.wide_relevant([span], date(2026, 11, 15), cap=3)
+    assert [e["bodies"] for e in out["period"]] == ["Венера"]
+    assert out["period"][0]["from"] == "2026-11-10"
+    assert out["period"][0]["to"] == "2026-11-20"
+    assert not out["dropped"]
+
+
+def test_a_same_month_inverted_span_does_not_become_a_year_long_period():
+    """TC2 — a day after the true end used to be covered by a bogus 12-month span."""
+    span = {"scope": "місяць", "kind": "period", "from": "2026-11-20", "to": "2026-11-10",
+            "weight": 4, "bodies": "Венера", "meaning": "Переплутані межі.", "natal": None}
+    out = mood2.wide_relevant([span], date(2026, 11, 25), cap=3)
+    assert out["period"] == []
+    assert not out["dropped"], "a day outside the swapped bounds simply is not covered"
