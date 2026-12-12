@@ -100,3 +100,25 @@ def test_widening_keeps_reads_unlogged():
                 ".venv-voice/bin/python status/mood.py --facts",
                 "python3 tool.py --pin 2>/dev/null"):
         assert bash(cmd) is None, cmd
+
+
+# --- t1342: every mutating store.py verb leaves a changelog line, not only add ---------------
+
+def test_store_done_is_logged():
+    """TC1 — the documented /done flow modifies tasks.jsonl and must be recorded."""
+    assert bash(".venv-voice/bin/python tasks/store.py done t5") is not None
+
+
+def test_every_store_mutator_is_logged():
+    """TC2 — defer/start/stop/cancel/link/unlink/edit/block all write the log too."""
+    for verb in ("defer t5 'завтра'", "start t5", "stop t5", "cancel t5",
+                 "link t5 ev1 a b", "unlink t5 ev1", "edit t5 --title x", "block t5 on"):
+        assert bash(f".venv-voice/bin/python tasks/store.py {verb}") is not None, verb
+
+
+def test_readonly_store_calls_stay_unlogged():
+    """TC3 — edge: list/spent/similar are lookups, not changes."""
+    for cmd in (".venv-voice/bin/python tasks/store.py list --all",
+                ".venv-voice/bin/python tasks/store.py spent",
+                ".venv-voice/bin/python tasks/store.py similar 'акваріум'"):
+        assert bash(cmd) is None, cmd

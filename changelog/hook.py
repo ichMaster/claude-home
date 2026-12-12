@@ -27,6 +27,9 @@ MUTATING = re.compile(
                                                  # when run as `python -m memory.ingest` (t1336)
     r"|\bpython\S*\s.*\s(write|add|rm|pin)\b"    # a mutating subcommand as its own word, not
                                                  # a substring of a path or flag (t1333, t1336)
+    r"|\bstore\.py\s+(done|defer|start|stop|cancel|link|unlink|edit|block)\b"
+                                                 # every store.py mutator, not only add — the
+                                                 # /done flow was invisible to /changes (t1342)
 )
 # clearly harmless, even if it matched above
 READONLY = re.compile(
