@@ -417,10 +417,14 @@ def wide_relevant(entries, day: date, cap: int | None = None) -> dict:
                 # year alone, so the day says nothing about its header month, and wide.md
                 # dates a span's start with the text's own year — the start is always right
                 # and the repair is forward-only (t1321).
-                if (frm.year, frm.month) == (to.year, to.month):
+                if str(entry.get("scope") or "") != "рік" \
+                        and (frm.year, frm.month) == (to.year, to.month):
                     # inverted inside one month: this can only be a plain from/to swap —
                     # bumping either end a year away loses the covering background
-                    # silently or mints a bogus 12-month span (t1344)
+                    # silently or mints a bogus 12-month span (t1344). Not for a YEAR
+                    # text: there the start is always right and the repair is forward-only
+                    # (t1321), and a genuine Nov→Nov year background arrives exactly as a
+                    # same-month inverted pair (t1347)
                     frm, to = to, frm
                     entry = dict(entry, **{"from": frm.isoformat(), "to": to.isoformat()})
                 elif str(entry.get("scope") or "") != "рік" \

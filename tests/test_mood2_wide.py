@@ -435,3 +435,27 @@ def test_a_same_month_inverted_span_does_not_become_a_year_long_period():
     out = mood2.wide_relevant([span], date(2026, 11, 25), cap=3)
     assert out["period"] == []
     assert not out["dropped"], "a day outside the swapped bounds simply is not covered"
+
+
+# --- t1347: the t1344 swap must not touch рік scope — there the repair is forward-only ------
+# (t1321). A year text's «з 20 листопада до 10 листопада» extracts as from=2027-11-20,
+# to=2027-11-10 — same (year, month), inverted — and the swap minted a bogus 10-day window:
+# the real Nov→Nov year background vanished silently, and a day before its start was covered.
+
+def test_a_year_scope_same_month_inversion_is_bumped_forward_not_swapped():
+    """TC1 — the regression: the swap silently lost the covering year background."""
+    span = {"scope": "рік", "kind": "period", "from": "2027-11-20", "to": "2027-11-10",
+            "weight": 4, "bodies": "Нептун", "meaning": "Річний фон.", "natal": None}
+    out = mood2.wide_relevant([span], date(2027, 12, 10), cap=3)
+    assert [e["bodies"] for e in out["period"]] == ["Нептун"], \
+        "a day inside the real Nov→Nov window must be covered"
+    assert out["period"][0]["to"] == "2028-11-10", "the end belongs to the next year"
+    assert not out["dropped"]
+
+
+def test_a_year_scope_same_month_inversion_does_not_cover_the_bogus_window():
+    """TC2 — a day before the real start must not be covered by the swapped 10-day span."""
+    span = {"scope": "рік", "kind": "period", "from": "2027-11-20", "to": "2027-11-10",
+            "weight": 4, "bodies": "Нептун", "meaning": "Річний фон.", "natal": None}
+    out = mood2.wide_relevant([span], date(2027, 11, 15), cap=3)
+    assert out["period"] == [] and not out["dropped"]
