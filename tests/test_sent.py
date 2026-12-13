@@ -255,6 +255,9 @@ def offline(tmp_path):
     for name in ("notify.sh", "config.sh", "config.json"):
         (repo / name).write_bytes((ROOT / name).read_bytes())
     (repo / "notify.sh").chmod(0o755)
+    # notify.sh reads .env.telegram through the shared literal loader (t1348)
+    (repo / "voice" / "envload.sh").write_bytes(
+        (ROOT / "voice" / "envload.sh").read_bytes())
     (repo / "status" / "tools" / "sent_log.py").write_bytes(
         (ROOT / "status" / "tools" / "sent_log.py").read_bytes())
     (repo / "noosconf.py").write_bytes((ROOT / "noosconf.py").read_bytes())

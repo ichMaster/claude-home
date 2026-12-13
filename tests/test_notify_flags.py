@@ -18,6 +18,9 @@ def fake_home(tmp_path):
     ch = home / "claude-home"
     ch.mkdir(parents=True)
     shutil.copy2(ROOT / "notify.sh", ch / "notify.sh")
+    # notify.sh reads .env.telegram through the shared literal loader (t1348)
+    (ch / "voice").mkdir()
+    shutil.copy2(ROOT / "voice" / "envload.sh", ch / "voice" / "envload.sh")
     (ch / ".env.telegram").write_text("TELEGRAM_BOT_TOKEN=test-token\nTELEGRAM_CHAT_ID=1\n")
     # the paragraph splitter needs the venv python; the rest of the helpers may be absent
     (ch / ".venv-voice").symlink_to(ROOT / ".venv-voice")
@@ -127,3 +130,31 @@ def test_token_is_not_in_curl_argv(tmp_path):
     assert all("test-token" not in l for l in argv), "токен видно в argv curl"
     assert any("test-token" in l and "sendMessage" in l for l in cfg), \
         "токен не доїхав через --config"
+
+
+# --- t1348: a quoted env value is unwrapped, matching voice/envload.sh ------------------------
+# The shared loader (commands.sh, the voice scripts) strips one pair of surrounding quotes —
+# the shape sourcing used to accept. notify.sh's inline parser kept them, so a quoted token
+# made the curl URL bot"…" → 404 on every delivery, with notify.sh itself being the alerting
+# channel, so nothing reported it.
+
+def test_a_quoted_env_value_is_unwrapped(tmp_path):
+    """TC1 — the regression: quotes around the token/chat_id must not reach the request."""
+    res, sent = run_notify_with_env(
+        tmp_path,
+        'TELEGRAM_BOT_TOKEN="test-token"\nTELEGRAM_CHAT_ID="1"\n',
+        "--no-voice", "--no-stamp", "привіт")
+    assert res.returncode == 0, res.stderr
+    assert any("bottest-token/" in l for l in sent.splitlines() if l.startswith("CONFIG: ")), \
+        "лапки з токена дійшли до curl"
+    assert '"test-token"' not in sent
+
+
+def test_an_unmatched_quote_is_kept_verbatim(tmp_path):
+    """TC3 — edge: only one *matching surrounding* pair is stripped, like envload.sh."""
+    res, sent = run_notify_with_env(
+        tmp_path,
+        'TELEGRAM_BOT_TOKEN=test-token\nODD="відкрита\nTELEGRAM_CHAT_ID=1\n',
+        "--no-voice", "--no-stamp", "привіт")
+    assert res.returncode == 0, res.stderr
+    assert "sendMessage" in sent

@@ -825,3 +825,32 @@ def test_a_plain_new_message_is_still_answered(monkeypatch, bot_env):
     """t1312 TC3 — the edited_message gate must not touch the ordinary path."""
     n = inbox.handle_update("zirka", "t", "42", {}, upd(1, text="привіт"))
     assert n == 1
+
+
+# --- t1348: env_telegram() unwraps a quoted value, matching voice/envload.sh -----------------
+
+def _env_file(monkeypatch, tmp_path, text):
+    f = tmp_path / ".env.telegram"
+    f.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(inbox, "conf", lambda *a, **k: str(f))
+    return f
+
+
+def test_env_telegram_strips_surrounding_quotes(monkeypatch, tmp_path):
+    """TC2 — the regression: a quoted chat_id reached the API as "42" → 400 on every answer."""
+    _env_file(monkeypatch, tmp_path,
+              'TELEGRAM_BOT_TOKEN="123:AAEabc"\nTELEGRAM_CHAT_ID=\'42\'\n')
+    out = inbox.env_telegram()
+    assert out["TELEGRAM_BOT_TOKEN"] == "123:AAEabc"
+    assert out["TELEGRAM_CHAT_ID"] == "42"
+
+
+def test_env_telegram_keeps_unmatched_or_internal_quotes(monkeypatch, tmp_path):
+    """TC3 — edge: only one matching surrounding pair is stripped, like envload.sh."""
+    _env_file(monkeypatch, tmp_path,
+              'A="відкрита\nB=a"b\nC="x\'\nD=""\n')
+    out = inbox.env_telegram()
+    assert out["A"] == '"відкрита'
+    assert out["B"] == 'a"b'
+    assert out["C"] == '"x\''
+    assert out["D"] == ""

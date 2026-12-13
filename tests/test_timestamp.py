@@ -85,6 +85,8 @@ def fake_home(tmp_path):
     shutil.copy(ROOT / "notify.sh", repo / "notify.sh")
     shutil.copy(ROOT / "config.sh", repo / "config.sh")
     shutil.copy(ROOT / "config.json", repo / "config.json")
+    # notify.sh reads .env.telegram through the shared literal loader (t1348)
+    shutil.copy(ROOT / "voice" / "envload.sh", repo / "voice" / "envload.sh")
     (repo / "status" / "tools" / "timestamp.py").symlink_to(
         ROOT / "status" / "tools" / "timestamp.py")
     (repo / ".venv-voice").symlink_to(ROOT / ".venv-voice")

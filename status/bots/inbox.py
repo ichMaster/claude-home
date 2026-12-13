@@ -96,6 +96,10 @@ def env_telegram() -> dict[str, str]:
             continue
         key, _, value = line.partition("=")
         key, value = key.strip(), value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            # one matching surrounding pair, same as voice/envload.sh: a quoted chat_id
+            # reached the API as "42" and 400'd every bot answer (t1348)
+            value = value[1:-1]
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
             out[key] = value
     return out
