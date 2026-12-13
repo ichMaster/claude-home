@@ -855,3 +855,58 @@ def test_valid_values_still_apply(tmp_path, monkeypatch):
     assert tasks["t001"]["events"][0]["event"] == "ev1"
     assert store.minutes(tasks["t001"]) == 60
     _fmt_all(tasks)
+
+
+# --- t1346: runs/events *elements* are validated too — a null or shapeless one bricked fmt() ---
+
+def test_add_with_null_events_element_is_skipped(tmp_path, monkeypatch):
+    """TC1 — the regression: events:[null] passed replay and crashed fmt() permanently."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t001", "title": "цілий", "ts": "2026-12-01T10:00:00+02:00"},
+        {"op": "add", "id": "t900", "title": "битий", "events": [None],
+         "ts": "2026-12-01T11:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert "t900" not in tasks
+    _fmt_all(tasks)
+    store.write_view(tasks)
+
+
+def test_add_with_startless_event_element_is_skipped(tmp_path, monkeypatch):
+    """TC2 — an events element without a string start crashed min(e['start'] …)."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t900", "title": "битий",
+         "events": [{"event": "e1", "end": "2026-12-01T11:00:00+02:00"}],
+         "ts": "2026-12-01T11:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert "t900" not in tasks
+    _fmt_all(tasks)
+
+
+def test_add_with_bad_runs_elements_is_skipped(tmp_path, monkeypatch):
+    """TC3 — runs:[null] and runs:[{"from":5}] break the start/stop replay ops."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t900", "title": "битий", "runs": [None],
+         "ts": "2026-12-01T10:00:00+02:00"},
+        {"op": "add", "id": "t901", "title": "битий2", "runs": [{"from": 5}],
+         "ts": "2026-12-01T11:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert "t900" not in tasks and "t901" not in tasks
+
+
+def test_valid_runs_and_events_elements_still_apply(tmp_path, monkeypatch):
+    """TC4 — edge: a running task (to: null) and a well-formed event replay unchanged."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t001", "title": "справжній",
+         "runs": [{"from": "2026-12-01T10:00:00+02:00", "to": None}],
+         "events": [{"event": "ev1", "start": "2026-12-19T10:00:00+02:00",
+                     "end": "2026-12-19T11:00:00+02:00"}],
+         "ts": "2026-12-01T10:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert tasks["t001"]["events"][0]["event"] == "ev1"
+    assert tasks["t001"]["runs"][0]["to"] is None
+    store.minutes(tasks["t001"])
+    _fmt_all(tasks)

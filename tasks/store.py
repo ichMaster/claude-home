@@ -274,6 +274,16 @@ def _check_values(e):
     for key in ("runs", "events"):
         if e.get(key) is not None and not isinstance(e[key], list):
             raise TypeError(key)
+    # the elements too: a null or shapeless one passes the list check and then crashes
+    # fmt()'s evs comprehension / min(e["start"]) permanently, the log being append-only (t1346)
+    for r in e.get("runs") or []:
+        if not (isinstance(r, dict) and isinstance(r.get("from"), str)
+                and (r.get("to") is None or isinstance(r["to"], str))):
+            raise TypeError("runs")
+    for ev in e.get("events") or []:
+        if not (isinstance(ev, dict) and isinstance(ev.get("start"), str)
+                and isinstance(ev.get("end"), str)):
+            raise TypeError("events")
 
 
 def _apply(tasks, tid, op, e):
