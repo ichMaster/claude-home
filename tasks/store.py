@@ -281,8 +281,13 @@ def _check_values(e):
                 and (r.get("to") is None or isinstance(r["to"], str))):
             raise TypeError("runs")
     for ev in e.get("events") or []:
-        if not (isinstance(ev, dict) and isinstance(ev.get("start"), str)
-                and isinstance(ev.get("end"), str)):
+        # "event" too: remind.py subscripts it on every 5-minute tick, so one accepted
+        # key-less element stops all nudges permanently (t1349)
+        if not (isinstance(ev, dict) and isinstance(ev.get("event"), str)
+                and isinstance(ev.get("start"), str)
+                and isinstance(ev.get("end"), str)
+                and (ev.get("calendar") is None or isinstance(ev["calendar"], str))
+                and (ev.get("kind") is None or isinstance(ev["kind"], str))):
             raise TypeError("events")
 
 
@@ -595,7 +600,8 @@ def main():
             print(f"{tid}  {t['title']}")
             for e in t.get("events", []):
                 mark = "🗓" if e.get("kind", "plan") == "plan" else "✔"
-                print(f"    {mark} {e['start']} → {e['end']}  [{e['calendar']}]  {e['event']}")
+                print(f"    {mark} {e['start']} → {e['end']}"
+                      f"  [{e.get('calendar', 'noos')}]  {e['event']}")
 
     elif cmd == "list":
         show_all = "--all" in rest

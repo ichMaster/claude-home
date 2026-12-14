@@ -910,3 +910,47 @@ def test_valid_runs_and_events_elements_still_apply(tmp_path, monkeypatch):
     assert tasks["t001"]["runs"][0]["to"] is None
     store.minutes(tasks["t001"])
     _fmt_all(tasks)
+
+
+# --- t1349: an events element must carry a string "event" — remind.py subscripts it on
+# every 5-minute tick, so one accepted key-less element stops all nudges permanently ---
+
+def test_add_with_eventless_events_element_is_skipped(tmp_path, monkeypatch):
+    """TC1 — the regression: events:[{start,end}] passed replay, then remind.py died on
+    e["event"] every tick, permanently, the log being append-only."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t900", "title": "битий",
+         "events": [{"start": "2026-12-15T10:00:00+02:00",
+                     "end": "2026-12-15T11:00:00+02:00"}],
+         "ts": "2026-12-01T11:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert "t900" not in tasks
+
+
+def test_add_with_nonstring_event_id_is_skipped(tmp_path, monkeypatch):
+    """TC2 — a numeric event id breaks nudge_key and the events listing the same way."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t900", "title": "битий",
+         "events": [{"event": 123, "start": "2026-12-15T10:00:00+02:00",
+                     "end": "2026-12-15T11:00:00+02:00"}],
+         "ts": "2026-12-01T11:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert "t900" not in tasks
+
+
+def test_calendarless_events_element_still_lists(tmp_path, monkeypatch, capsys):
+    """TC3 — edge: calendar/kind stay optional (link fills them); the listing prints
+    the link default instead of raising KeyError."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t001", "title": "цілий",
+         "events": [{"event": "ev1", "start": "2026-12-19T10:00:00+02:00",
+                     "end": "2026-12-19T11:00:00+02:00"}],
+         "ts": "2026-12-01T10:00:00+02:00"},
+    ])
+    assert store.state()["t001"]["events"][0]["event"] == "ev1"
+    monkeypatch.setattr(store.sys, "argv", ["store.py", "events"])
+    store.main()
+    out = capsys.readouterr().out
+    assert "ev1" in out and "noos" in out
