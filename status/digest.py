@@ -4,7 +4,7 @@
   status/digest.py            — build and send
   status/digest.py --show — print only, send nothing
 """
-import json, re, subprocess, sys, datetime
+import json, os, re, subprocess, sys, datetime
 from pathlib import Path
 sys.path.insert(0, str(Path.home() / "claude-home" / "status"))
 import uk_num as u

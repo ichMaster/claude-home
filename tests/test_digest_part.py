@@ -45,3 +45,25 @@ def test_explicit_argument_wins(tmp_path):
     """TC3: /digest passes the part by hand; the clock must not override it."""
     prompt = run_script(tmp_path, "08", "вечірній")
     assert "Build the вечірній digest" in prompt
+
+
+# --- t1350: digest.py used os.environ without importing os — every direct run executed
+# all probes via run.sh and then died with NameError before building a single section ---
+
+def test_digest_module_names_are_imported():
+    """TC1 — every stdlib module the file dereferences at module scope is imported."""
+    import ast
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / "status" / "digest.py").read_text()
+    tree = ast.parse(src)
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported |= {a.asname or a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            imported |= {a.asname or a.name for a in node.names}
+    used = {n.id for n in ast.walk(tree)
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+    stdlib = {"os", "json", "re", "subprocess", "sys", "datetime"}
+    missing = (used & stdlib) - imported
+    assert not missing, f"used without import: {sorted(missing)}"
