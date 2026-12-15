@@ -1114,3 +1114,33 @@ def test_a_listless_object_still_fails_the_read(monkeypatch, tmp_path, answer):
     monkeypatch.setattr(mood2, "state_path", lambda key: tmp_path / f"astro2-{key}")
     with pytest.raises(mood2.Unfaithful):
         mood2.run(DAY)
+
+
+# --- t1352: the t1254 degradation net catches StageFailed/Unfaithful, but a pick answering
+# integer or nested-list ids crashed selection()/run() with a bare TypeError — the whole
+# morning lost to a model flake the net was built to absorb ---
+
+def test_selection_stringifies_integer_ids(monkeypatch):
+    """TC1 — the regression: {"ids": [3, "p1"]} put the int into unknown and run()'s
+    ", ".join(unknown) raised TypeError after the net."""
+    monkeypatch.setattr(mood2, "conf2", lambda key, default=None: 3 if key == "loud_min" else default)
+    chosen = mood2.selection({"ids": [3, "p1"]}, ITEMS)
+    assert "p1" in chosen["ids"]
+    assert all(isinstance(u, str) for u in chosen["unknown"])
+    ", ".join(chosen["unknown"])                      # what run() does with it
+
+
+def test_selection_survives_a_nested_list_id(monkeypatch):
+    """TC2 — the regression: an unhashable element raised TypeError at `i in known`."""
+    monkeypatch.setattr(mood2, "conf2", lambda key, default=None: 3 if key == "loud_min" else default)
+    chosen = mood2.selection({"ids": [["p3"]]}, ITEMS)
+    assert chosen["ids"] == ["p6", "p7"], "mandatory still stands"
+    assert chosen["unknown"] and all(isinstance(u, str) for u in chosen["unknown"])
+
+
+def test_selection_does_not_iterate_a_bare_string_pick(monkeypatch):
+    """TC3 — edge: {"ids": "p1"} must read as unusable, not as the characters п and 1."""
+    monkeypatch.setattr(mood2, "conf2", lambda key, default=None: 3 if key == "loud_min" else default)
+    chosen = mood2.selection({"ids": "p1"}, ITEMS)
+    assert chosen["ids"] == ["p6", "p7"]
+    assert chosen["unknown"] == []

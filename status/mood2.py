@@ -586,6 +586,11 @@ def accent_ids(items) -> list[str]:
 def selection(answer, items) -> dict:
     """The model's choice, with the mandatory positions put back and strangers thrown out."""
     picked = answer.get("ids") if isinstance(answer, dict) else None
+    if not isinstance(picked, list):
+        picked = []            # a bare string would iterate into characters (t1352)
+    # a flake may answer integers or nested lists: stringify so the membership tests
+    # and run()'s join degrade per t1254 instead of raising a bare TypeError (t1352)
+    picked = [i if isinstance(i, str) else json.dumps(i, ensure_ascii=False) for i in picked]
     known = {i["id"]: i for i in items}
     chosen = [i for i in (picked or []) if i in known]
     unknown = [i for i in (picked or []) if i not in known]
