@@ -14,6 +14,10 @@ watch = importlib.import_module("watch")
 WARN = json.dumps([{"id": "loe", "severity": "warn", "text": "нова черга",
                     "value": {"schedule": "s1", "updated": "u1"}}])
 
+# the signature of WARN: windows, tomorrow's windows, the heads-up — the operator's
+# «станом на …» stamp left it in t1359, so an unchanged schedule stops repeating
+LOE_SIG = "s1||"
+
 
 def fake_run(probes_json, notify_rc, calls, probe_timeout=False, notify_timeout=False):
     """Dispatch run_bounded: run.sh returns the probe list, notify.sh returns notify_rc.
@@ -35,7 +39,7 @@ def test_corrupt_state_does_not_crash(monkeypatch, tmp_path):
     monkeypatch.setattr(watch, "run_bounded", fake_run(WARN, 0, calls))
     monkeypatch.setattr(watch.sys, "exit", lambda *a: None)
     watch.main()
-    assert json.loads(st.read_text())["loe"]["sig"] == "s1|u1"
+    assert json.loads(st.read_text())["loe"]["sig"] == LOE_SIG
 
 
 def test_failed_send_keeps_old_state(monkeypatch, tmp_path):
@@ -48,7 +52,7 @@ def test_failed_send_keeps_old_state(monkeypatch, tmp_path):
     monkeypatch.setattr(watch.sys, "exit", lambda *a: None)
     watch.main()
     saved = json.loads(st.read_text()) if st.exists() else {}
-    assert saved.get("loe", {}).get("sig") != "s1|u1"
+    assert saved.get("loe", {}).get("sig") != LOE_SIG
 
 
 def test_successful_send_persists_and_silences(monkeypatch, tmp_path):
@@ -59,7 +63,7 @@ def test_successful_send_persists_and_silences(monkeypatch, tmp_path):
     monkeypatch.setattr(watch, "run_bounded", fake_run(WARN, 0, calls))
     monkeypatch.setattr(watch.sys, "exit", lambda *a: None)
     watch.main()
-    assert json.loads(st.read_text())["loe"]["sig"] == "s1|u1"
+    assert json.loads(st.read_text())["loe"]["sig"] == LOE_SIG
     notifies = [c for c in calls if str(c[0]).endswith("notify.sh")]
     assert len(notifies) == 1
     watch.main()
@@ -73,7 +77,7 @@ def test_empty_run_output_keeps_state(monkeypatch, tmp_path):
     """TC1 (t1168): run.sh returned nothing (it crashed) → watch.json stays as it was,
     otherwise every active warn re-sends next tick and the alert clock resets."""
     st = tmp_path / "watch.json"
-    old = {"loe": {"sig": "s1|u1", "sev": "warn", "sent": 123.0}}
+    old = {"loe": {"sig": LOE_SIG, "sev": "warn", "sent": 123.0}}
     st.write_text(json.dumps(old))
     monkeypatch.setattr(watch, "STATE", st)
     monkeypatch.setattr(watch, "run_bounded", fake_run("", 0, []))
@@ -84,7 +88,7 @@ def test_empty_run_output_keeps_state(monkeypatch, tmp_path):
 def test_malformed_run_output_keeps_state(monkeypatch, tmp_path):
     """TC2 (t1168): torn cache line → run.sh prints garbage → no crash, state untouched."""
     st = tmp_path / "watch.json"
-    old = {"loe": {"sig": "s1|u1", "sev": "warn", "sent": 123.0}}
+    old = {"loe": {"sig": LOE_SIG, "sev": "warn", "sent": 123.0}}
     st.write_text(json.dumps(old))
     monkeypatch.setattr(watch, "STATE", st)
     monkeypatch.setattr(watch, "run_bounded", fake_run('{"half', 0, []))
@@ -109,7 +113,7 @@ def test_probe_timeout_keeps_state(monkeypatch, tmp_path):
     """TC2 (t1201): run.sh timed out → same contract as empty output (t1168): the run ends,
     state stays as it was."""
     st = tmp_path / "watch.json"
-    old = {"loe": {"sig": "s1|u1", "sev": "warn", "sent": 123.0}}
+    old = {"loe": {"sig": LOE_SIG, "sev": "warn", "sent": 123.0}}
     st.write_text(json.dumps(old))
     monkeypatch.setattr(watch, "STATE", st)
     monkeypatch.setattr(watch, "run_bounded", fake_run(WARN, 0, [], probe_timeout=True))
@@ -125,7 +129,7 @@ def test_notify_timeout_keeps_state(monkeypatch, tmp_path):
     monkeypatch.setattr(watch, "run_bounded", fake_run(WARN, 0, [], notify_timeout=True))
     watch.main()
     saved = json.loads(st.read_text()) if st.exists() else {}
-    assert saved.get("loe", {}).get("sig") != "s1|u1"
+    assert saved.get("loe", {}).get("sig") != LOE_SIG
 
 
 # --- t1222: a yellow→red escalation is a change, not silence until the 3h reminder -------
@@ -212,7 +216,7 @@ def test_partial_run_keeps_other_probes_state(monkeypatch, tmp_path):
     watch.main()
     saved = json.loads(st.read_text())
     assert saved["alarm"] == {"sig": "a1", "sev": "warn", "sent": 123.0}
-    assert saved["loe"]["sig"] == "s1|u1"
+    assert saved["loe"]["sig"] == LOE_SIG
 
 
 def test_probe_in_run_still_gets_fresh_state(monkeypatch, tmp_path):
@@ -224,4 +228,4 @@ def test_probe_in_run_still_gets_fresh_state(monkeypatch, tmp_path):
     monkeypatch.setattr(watch, "run_bounded", fake_run(WARN, 0, calls))
     monkeypatch.setattr(watch.sys, "exit", lambda *a: None)
     watch.main()
-    assert json.loads(st.read_text())["loe"]["sig"] == "s1|u1"
+    assert json.loads(st.read_text())["loe"]["sig"] == LOE_SIG

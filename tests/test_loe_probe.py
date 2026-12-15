@@ -176,3 +176,30 @@ def test_a_payload_without_the_schedule_item_is_reported_not_crashed():
     r = loe.schedule({"hydra:member": []}, "4.1", at("08:43"))
     assert r["ok"] is False
     assert r["severity"] == "warn"
+
+
+# --- t1358 both envelopes of the same menus -----------------------------------------
+
+def as_array(doc):
+    """The same menus as the operator serves them without `jsonld=1`: a bare JSON array."""
+    return doc["hydra:member"]
+
+
+def test_the_bare_array_envelope_is_read_like_the_hydra_one():
+    """TC1: the array form used to raise `'list' object has no attribute 'get'`."""
+    assert loe.item(as_array(payload()), "Today") is not None
+
+
+def test_both_envelopes_give_the_same_record():
+    """TC2: the envelope is packaging — the day must come out identical."""
+    hydra = loe.schedule(payload(), "4.1", at("08:43"))
+    array = loe.schedule(as_array(payload()), "4.1", at("08:43"))
+    assert array == hydra
+
+
+@pytest.mark.parametrize("junk", ["", "schedule", 7, None, [1, 2], [{"menuItems": "x"}]])
+def test_a_payload_of_the_wrong_shape_is_reported_not_crashed(junk):
+    """TC3: anything unreadable is the existing warning, never an exception."""
+    r = loe.schedule(junk, "4.1", at("08:43"))
+    assert r["ok"] is False
+    assert r["severity"] == "warn"

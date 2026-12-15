@@ -11,6 +11,7 @@ Rules:
 The signature is what counts as "the same news". If it has not changed, the user is
 not disturbed again.
 """
+import datetime
 import json, os, signal, subprocess, sys, time
 from pathlib import Path
 
@@ -63,12 +64,36 @@ def run_bounded(cmd, timeout):
         proc.communicate()
         return None
 
-def signature(p):
+def loe_lead(v, now):
+    """The window start the moment is within `watch.loe_lead_min` of, or "".
+
+    This is the whole heads-up rule: a quarter of an hour before an outage the signature
+    moves once, so one message goes out — and stops moving until the next window.
+    """
+    lead = conf("watch.loe_lead_min", 15) * 60
+    day = datetime.date.fromtimestamp(now)
+    for pair in v.get("intervals") or []:
+        try:
+            h, m = (int(x) for x in str(pair[0]).split(":"))
+            start = datetime.datetime.combine(
+                day, datetime.time(h % 24, m)).timestamp() + (86400 if h >= 24 else 0)
+        except (TypeError, ValueError, IndexError):
+            continue          # a malformed interval is not worth killing the run over
+        if 0 <= start - now <= lead:
+            return str(pair[0])
+    return ""
+
+
+def signature(p, now=None):
     """What counts as a change — one rule per probe."""
     v = p.get("value") or {}
     pid = p.get("id", "")
+    now = time.time() if now is None else now
     if pid == "loe":
-        return f"{v.get('schedule')}|{v.get('updated')}"
+        # the operator's «станом на …» stamp moves several times a day over an unchanged
+        # schedule, and every move used to re-announce the same outage (t1359)
+        tom = (v.get("tomorrow") or {}).get("schedule", "")
+        return f"{v.get('schedule')}|{tom}|{loe_lead(v, now)}"
     if pid == "alarm":
         # the level too: a yellow→red escalation used to read as "no change" and stay
         # silent until the 3-hour reminder (t1222)
@@ -123,7 +148,7 @@ def main():
     for p in probes:
         pid = p.get("id", "?")
         sev = p.get("severity", "info")
-        sig = signature(p)
+        sig = signature(p, now)
         prev = state.get(pid, {})
         changed = prev.get("sig") != sig
         stale = now - prev.get("sent", 0) > REMIND_AFTER

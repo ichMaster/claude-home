@@ -211,7 +211,7 @@
     }
   },
   "watch": {
-    "_": "The watcher (status/watch.py, noos-watch.timer). `probes` is the list it checks; an override in config.local.json mutes a source without touching code (t1259) — an empty or malformed list falls back to this default.",
+    "_": "The watcher (status/watch.py, noos-watch.timer). `probes` is the list it checks; an override in config.local.json mutes a source without touching code (t1259) — an empty or malformed list falls back to this default. `loe_lead_min` is how long before an outage the heads-up goes out; the schedule itself speaks only when it changes (t1359).",
     "probes": [
       "alarm",
       "loe",
@@ -220,6 +220,7 @@
       "auth"
     ],
     "remind_after_sec": 10800,
+    "loe_lead_min": 15,
     "probe_timeout_sec": 300,
     "notify_timeout_sec": 180
   },

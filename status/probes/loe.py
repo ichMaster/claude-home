@@ -29,11 +29,30 @@ def lines_of(raw):
     return [x.strip() for x in html.unescape(t).split("\n") if x.strip()]
 
 
+def menus(payload):
+    """The menu list, whichever envelope the operator served it in.
+
+    With `jsonld=1` the API answers a Hydra collection, without it a bare JSON array of the
+    same menus — and the array form reaches the probe even though the configured URL asks for
+    the other one, which used to crash it outright (t1358). Anything else yields nothing, so
+    the caller reports a missing schedule instead of raising.
+    """
+    if isinstance(payload, list):
+        return payload
+    if isinstance(payload, dict):
+        got = payload.get("hydra:member")
+        return got if isinstance(got, list) else []
+    return []
+
+
 def item(payload, name):
     """The menu item named `name`, or None. The payload holds a single menu."""
-    for member in payload.get("hydra:member") or []:
-        for it in member.get("menuItems") or []:
-            if it.get("name") == name:
+    for member in menus(payload):
+        if not isinstance(member, dict):
+            continue
+        items = member.get("menuItems")
+        for it in items if isinstance(items, list) else []:
+            if isinstance(it, dict) and it.get("name") == name:
                 return it
     return None
 
