@@ -465,7 +465,9 @@ def _task_card(c: dict, token: str) -> str:
     if c.get("project"):
         bits.append(f'[{e(c["project"])}]')
     if c.get("estimate"):
-        bits.append(f'~{c["estimate"]} хв')
+        # e() like every neighbour: the log is written by externals too, and an unescaped
+        # estimate was stored XSS on the authenticated board (t1357)
+        bits.append(f'~{e(c["estimate"])} хв')
     if c.get("spent"):
         bits.append(("▶ " if c.get("running") else "⏱ ") + f'{c["spent"]} хв')
     if c.get("block"):

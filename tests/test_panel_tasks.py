@@ -261,3 +261,22 @@ def test_page_escapes_titles_and_carries_the_token():
     assert "<img src=x" not in html and "<b>p</b>" not in html
     assert "&lt;img src=x" in html
     assert html.count('name="token" value="SECRET"') >= 2
+
+
+# --- t1357: estimate was the one card field not wrapped in e() — one malformed log line
+# (the external-writer class t1329–t1349 guard against) became stored XSS on /tasks ----------
+
+def test_task_card_escapes_a_malicious_estimate():
+    """TC1 — the regression: the payload ran with the owner's session and the form token."""
+    card = {"id": "t666", "title": "зла", "status": "open",
+            "estimate": '<img src=x onerror=alert(1)>'}
+    html = render._task_card(card, "tok")
+    assert "<img" not in html
+    assert "&lt;img" in html
+
+
+def test_task_card_renders_a_normal_estimate_unchanged():
+    """TC2 — edge: the everyday int shape is untouched."""
+    card = {"id": "t1", "title": "звичайна", "status": "open", "estimate": 30}
+    html = render._task_card(card, "tok")
+    assert "~30 хв" in html
