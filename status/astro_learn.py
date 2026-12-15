@@ -121,15 +121,20 @@ def split_days(text: str, first: date) -> list[tuple[date, str]]:
     is the worst way to be wrong. The owner's standing rule settles it: content is read by
     the model, never parsed by a script (2026-10-31, said twice).
 
-    Python's share is `json.loads` and `date.fromisoformat` — reading the model's structured
-    answer, not the owner's content. A call that fails or answers unusably raises
-    SplitFailed and names why (t1228) — the silent keep-whole fallback lives in the caller,
-    where it can tell a day from a week.
+    The model only marks where each day starts — `[{"day", "line"}]` against numbered lines —
+    and the bodies are sliced from the source here (t1252). It used to return them verbatim,
+    which for a real week meant retyping 17 000 characters and dying on the timeout.
+
+    A call that fails or answers unusably raises SplitFailed and names why (t1228) — the
+    silent keep-whole fallback lives in the caller, where it can tell a day from a week. One
+    bad mark fails the whole split: skipping it would glue that day onto the one before.
     """
+    lines = text.split("\n")
+    numbered = "\n".join(f"{n}| {line}" for n, line in enumerate(lines, 1))
     prompt = ((HOME / "status" / "mood" / "split.md").read_text(encoding="utf-8")
               .replace("{{СЬОГОДНІ}}", date.today().isoformat())
               .replace("{{ТИПОВА}}", first.isoformat())
-              .replace("{{ТЕКСТ}}", text))
+              .replace("{{ТЕКСТ}}", numbered))
     try:
         raw = ask(prompt)
     except Exception as e:                                               # noqa: BLE001
@@ -143,17 +148,30 @@ def split_days(text: str, first: date) -> list[tuple[date, str]]:
     if not isinstance(blocks, list):
         raise SplitFailed("відповідь моделі не розібралась як список днів")
 
-    out: list[tuple[date, str]] = []
+    marks: list[tuple[date, int]] = []
     for b in blocks:
-        if not isinstance(b, dict) or not str(b.get("text", "")).strip():
-            continue
         try:
-            when = date.fromisoformat(str(b.get("day", "")))
-        except ValueError:
-            continue                              # a block we cannot date is not a day
-        out.append((when, str(b["text"]).strip()))
-    if not out:
-        raise SplitFailed("жоден блок не має дати й тексту")
+            when, line = date.fromisoformat(str(b["day"])), b["line"]
+        except (TypeError, KeyError, ValueError) as e:
+            raise SplitFailed(f"позначка дня без дати чи рядка: {b}") from e
+        if type(line) is not int or not 1 <= line <= len(lines):
+            raise SplitFailed(f"рядка {line} у тексті немає")
+        if marks and line <= marks[-1][1]:
+            raise SplitFailed(f"дні йдуть не за порядком рядків: {line}")
+        if when in (d for d, _ in marks):
+            raise SplitFailed(f"дата {when} трапилась двічі")
+        marks.append((when, line))
+    if not marks:
+        raise SplitFailed("жодного дня не знайдено")
+
+    lead = "\n".join(lines[:marks[0][1] - 1]).strip()
+    if lead:
+        print(f"до першого дня, не записано: {lead[:200]}", file=sys.stderr)
+    ends = [line - 1 for _, line in marks[1:]] + [len(lines)]
+    out = [(when, "\n".join(lines[line - 1:end]).strip())
+           for (when, line), end in zip(marks, ends)]
+    if not all(body for _, body in out):
+        raise SplitFailed("один із днів порожній")
     return out
 
 
@@ -321,6 +339,8 @@ def main() -> int:
         if args.split:
             try:
                 parts = split_days(text, day)
+                if args.period == "тиждень" and len(parts) < 2:
+                    raise SplitFailed("знайдено лише один день")
             except SplitFailed as e:
                 # a week stored whole becomes one «день» record and the morning reads
                 # seven days of windows as one day's calendar (t1228): refused, and the

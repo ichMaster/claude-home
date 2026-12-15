@@ -33,13 +33,14 @@ def test_split_uses_the_model(monkeypatch):
 
     def fake_call(prompt, model="", timeout=0):
         seen["prompt"] = prompt
-        return answer([{"day": "2026-10-30", "text": "Луна в Тельце"},
-                       {"day": "2026-11-01", "text": "Луна в Близнецах"}])
+        return answer([{"day": "2026-10-30", "line": 1}, {"day": "2026-11-01", "line": 4}])
 
     monkeypatch.setattr(learn, "ask", fake_call)
     got = learn.split_days(WEEK, date(2026, 10, 31))
     assert [d.isoformat() for d, _ in got] == ["2026-10-30", "2026-11-01"]
-    assert got[1][1] == "Луна в Близнецах"
+    # t1252 TC1: the bodies are slices of the source, not the model's retyping of it
+    assert [body for _, body in got] == ["➲ Пт 30 октября\nЛуна в Тельце",
+                                         "Вс 1 ноября\nЛуна в Близнецах"]
     assert "Луна в Тельце" in seen["prompt"], "the text has to reach the call"
 
 
@@ -58,15 +59,52 @@ def test_split_raises_on_failure(monkeypatch):
         learn.split_days(WEEK, date(2026, 10, 31))
 
 
-def test_split_drops_a_malformed_block(monkeypatch):
-    """TC3: trust the answer only where it is well-formed."""
+# --- t1252: the model marks where a day starts, the script cuts ---------------------------
+# Asking for the bodies back made the call retype 17 000 characters and die on the timeout.
+
+def test_a_full_week_is_cut_without_loss(monkeypatch):
+    """t1252 TC2: every line lands in exactly one day, and the answer stays tiny."""
+    lines, marks = [], []
+    for n in range(7):
+        marks.append({"day": f"2026-11-{23 + n}", "line": len(lines) + 1})
+        lines.append(f" ➲ день {23 + n} ноября ")
+        lines += [f"рядок {n}.{i} " + "текст " * 15 for i in range(25)]
+    week = "\n".join(lines)
+    assert len(week) > 15000
+    assert len(answer(marks)) < 1000
+    monkeypatch.setattr(learn, "ask", lambda *a, **k: answer(marks))
+    got = learn.split_days(week, date(2026, 11, 23))
+    assert [d.day for d, _ in got] == list(range(23, 30))
+    kept = [x.strip() for _, body in got for x in body.split("\n")]
+    assert kept == [x.strip() for x in lines]
+
+
+@pytest.mark.parametrize("bad", [
+    {"day": "позавчора", "line": 4},
+    {"day": "2026-11-01", "line": 99},
+    {"day": "2026-11-01", "line": 0},
+    {"day": "2026-11-01", "line": "четвертий"},
+    {"day": "2026-11-01", "line": True},
+    {"day": "2026-11-01"},
+    {"day": "2026-11-01", "line": 1},
+    {"day": "2026-10-30", "line": 4},
+    "2026-11-01",
+])
+def test_an_untrusted_mark_fails_the_split(monkeypatch, bad):
+    """t1252 TC3: skipping a bad mark would glue that day onto the one before it."""
     monkeypatch.setattr(learn, "ask", lambda *a, **k: answer([
-        {"day": "позавчора", "text": "сміття"},
-        {"day": "2026-11-01", "text": "Луна в Близнецах"},
-        {"day": "2026-11-02", "text": "   "},
-    ]))
-    got = learn.split_days(WEEK, date(2026, 10, 31))
-    assert [d.isoformat() for d, _ in got] == ["2026-11-01"]
+        {"day": "2026-10-30", "line": 1}, bad]))
+    with pytest.raises(learn.SplitFailed):
+        learn.split_days(WEEK, date(2026, 10, 31))
+
+
+def test_the_owners_intro_is_left_out_aloud(monkeypatch, capsys):
+    """t1252 TC4: what precedes the first day is not stored, and that is said."""
+    monkeypatch.setattr(learn, "ask", lambda *a, **k: answer([
+        {"day": "2026-10-30", "line": 2}, {"day": "2026-11-01", "line": 5}]))
+    got = learn.split_days("ось тиждень\n" + WEEK, date(2026, 10, 31))
+    assert got[0][1].startswith("➲ Пт 30 октября")
+    assert "ось тиждень" in capsys.readouterr().err
 
 
 # --- t1070: an ingested reference leaves the inbox --------------------------------------
@@ -214,11 +252,10 @@ def test_weekly_with_split_stores_daily_records(monkeypatch, tmp_path):
     store = tmp_path / "ref.jsonl"
     monkeypatch.setattr(learn, "store", lambda: store)
     monkeypatch.setattr(learn, "ask", lambda *a, **k: answer([
-        {"day": "2026-11-24", "text": "Луна в Тельце"},
-        {"day": "2026-11-25", "text": "Луна в Близнецах"}]))
+        {"day": "2026-11-24", "line": 1}, {"day": "2026-11-25", "line": 2}]))
     monkeypatch.setattr(sys, "argv",
-                        ["astro_learn.py", "add", "тижневий текст", "--day", "2026-11-24",
-                         "--period", "тиждень", "--split"])
+                        ["astro_learn.py", "add", "Луна в Тельце\nЛуна в Близнецах",
+                         "--day", "2026-11-24", "--period", "тиждень", "--split"])
     assert learn.main() == 0
     recs = [json.loads(line) for line in store.read_text(encoding="utf-8").splitlines()]
     assert [r["period"] for r in recs] == ["день", "день"]
@@ -273,6 +310,17 @@ def test_prose_answer_to_weekly_split_is_refused(monkeypatch, tmp_path):
     store, f = _week_add(monkeypatch, tmp_path, lambda *a, **k: "не знаю, вибач")
     with pytest.raises(SystemExit):
         learn.main()
+    assert not store.exists()
+    assert f.exists()
+
+
+def test_a_week_found_as_one_day_is_refused(monkeypatch, tmp_path):
+    """t1252 TC5: one mark for a week means the other days were missed, not absent."""
+    store, f = _week_add(monkeypatch, tmp_path,
+                         lambda *a, **k: answer([{"day": "2026-11-23", "line": 1}]))
+    with pytest.raises(SystemExit) as e:
+        learn.main()
+    assert "не записано" in str(e.value.code)
     assert not store.exists()
     assert f.exists()
 
