@@ -854,3 +854,16 @@ def test_env_telegram_keeps_unmatched_or_internal_quotes(monkeypatch, tmp_path):
     assert out["B"] == 'a"b'
     assert out["C"] == '"x\''
     assert out["D"] == ""
+
+
+# --- t1356: envload.sh strips an optional `export ` prefix; env_telegram() dropped such a
+# line whole, so Zirka/Bruno silently stopped answering while notify.sh kept working ---------
+
+def test_env_telegram_strips_an_export_prefix(monkeypatch, tmp_path):
+    """TC1 — the regression: the key became «export TELEGRAM_…», failed the regex and the
+    token vanished — the same divergent-parser class t1348 closed."""
+    _env_file(monkeypatch, tmp_path,
+              'export TELEGRAM_BOT_TOKEN_ZIRKA=abc\nexport TELEGRAM_CHAT_ID="42"\n')
+    out = inbox.env_telegram()
+    assert out["TELEGRAM_BOT_TOKEN_ZIRKA"] == "abc"
+    assert out["TELEGRAM_CHAT_ID"] == "42"

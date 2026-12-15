@@ -44,6 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from noosconf import atomic_write_text, conf, locked, path               # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import claude_auth                                                       # noqa: E402  t1188
+import envfile                                                           # noqa: E402  t1356
 
 HOME = Path(__file__).resolve().parents[2]
 PROMPTS = HOME / "status" / "bots"
@@ -85,24 +86,10 @@ def as_text(blob: bytes) -> str:
 def env_telegram() -> dict[str, str]:
     """Read `.env.telegram` as plain KEY=VALUE. Not sourced through a shell on purpose: a
     malformed line should be skipped here, not break the whole run (2026-10-30, a line with
-    literal angle brackets took the channel down)."""
-    out: dict[str, str] = {}
-    f = Path(str(conf("telegram.env", "~/claude-home/.env.telegram"))).expanduser()
-    if not f.exists():
-        return out
-    for line in f.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, value = line.partition("=")
-        key, value = key.strip(), value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            # one matching surrounding pair, same as voice/envload.sh: a quoted chat_id
-            # reached the API as "42" and 400'd every bot answer (t1348)
-            value = value[1:-1]
-        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
-            out[key] = value
-    return out
+    literal angle brackets took the channel down). The parsing itself is envfile.py — the
+    hand-rolled copy here dropped `export `-prefixed lines envload.sh accepts, and the bots
+    silently stopped answering (t1348, t1356)."""
+    return envfile.load(str(conf("telegram.env", "~/claude-home/.env.telegram")))
 
 
 def api(token: str, method: str, **params) -> dict:
