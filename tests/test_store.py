@@ -954,3 +954,55 @@ def test_calendarless_events_element_still_lists(tmp_path, monkeypatch, capsys):
     store.main()
     out = capsys.readouterr().out
     assert "ev1" in out and "noos" in out
+
+
+# --- t1351: ts and estimate are scalars _check_values never guarded — a non-string ts on
+# done/cancel bricks fmt()'s [:10] slice on every list --all and the panel board, and a
+# string estimate crashes `stop`'s spent - est, permanently, the log being append-only ---
+
+def test_done_with_nonstring_ts_is_skipped(tmp_path, monkeypatch):
+    """TC1 — the regression: {"op":"done","ts":123} replayed silently, then every
+    fmt() of the closed task crashed on (due or closed or "")[:10]."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t001", "title": "тест", "ts": "2026-12-01T10:00:00+02:00"},
+        {"op": "done", "id": "t001", "ts": 123},
+    ])
+    tasks = store.state()
+    assert tasks["t001"]["status"] == "open"          # the bad done was skipped
+    _fmt_all(tasks)                                    # and the listing survives
+
+
+def test_edit_with_string_estimate_is_skipped(tmp_path, monkeypatch):
+    """TC2 — the regression: estimate "90" passed replay, then stop crashed on
+    spent - est after the clock had really stopped."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t002", "title": "оцінка", "ts": "2026-12-01T10:00:00+02:00"},
+        {"op": "edit", "id": "t002", "estimate": "90", "ts": "2026-12-01T11:00:00+02:00"},
+        {"op": "add", "id": "t003", "title": "ціла", "estimate": "45",
+         "ts": "2026-12-01T12:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert "estimate" not in tasks["t002"]            # the bad edit was skipped
+    assert "t003" not in tasks                        # the bad add was skipped whole
+    spent, est = store.minutes(tasks["t002"]), tasks["t002"].get("estimate")
+    if est:
+        spent - est                                    # the stop arithmetic cannot crash
+
+
+def test_legit_ts_and_estimate_still_apply(tmp_path, monkeypatch):
+    """TC3 — edge: a string ts and an int/float estimate are the normal shapes; a bool
+    estimate is rejected (bool passes isinstance int)."""
+    _log_lines(tmp_path, monkeypatch, [
+        {"op": "add", "id": "t001", "title": "нормальна", "estimate": 45,
+         "ts": "2026-12-01T10:00:00+02:00"},
+        {"op": "edit", "id": "t001", "estimate": 90.5, "ts": "2026-12-01T11:00:00+02:00"},
+        {"op": "done", "id": "t001", "ts": "2026-12-02T10:00:00+02:00"},
+        {"op": "add", "id": "t004", "title": "булева", "estimate": True,
+         "ts": "2026-12-01T12:00:00+02:00"},
+    ])
+    tasks = store.state()
+    assert tasks["t001"]["status"] == "done"
+    assert tasks["t001"]["closed"] == "2026-12-02T10:00:00+02:00"
+    assert tasks["t001"]["estimate"] == 90.5
+    assert "t004" not in tasks
+    _fmt_all(tasks)

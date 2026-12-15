@@ -289,6 +289,15 @@ def _check_values(e):
                 and (ev.get("calendar") is None or isinstance(ev["calendar"], str))
                 and (ev.get("kind") is None or isinstance(ev["kind"], str))):
             raise TypeError("events")
+    # ts: done/cancel store it raw as `closed`, which fmt() and the panel board slice
+    # [:10] on every render — a non-string one bricks them permanently (t1351)
+    if e.get("ts") is not None and not isinstance(e["ts"], str):
+        raise TypeError("ts")
+    # estimate: stop does `spent - est` on it, so a string passed by add/edit crashes
+    # every later stop of that task after the clock already stopped (t1351)
+    est = e.get("estimate")
+    if est is not None and (isinstance(est, bool) or not isinstance(est, (int, float))):
+        raise TypeError("estimate")
 
 
 def _apply(tasks, tid, op, e):
@@ -308,8 +317,10 @@ def _apply(tasks, tid, op, e):
         tasks[tid]["created"] = created
     elif tid in tasks:
         if op == "done":
+            _check_values(e)       # never called here before — a non-string ts slipped in (t1351)
             tasks[tid]["status"] = "done"; tasks[tid]["closed"] = e["ts"]
         elif op == "cancel":
+            _check_values(e)
             tasks[tid]["status"] = "cancelled"; tasks[tid]["closed"] = e["ts"]
         elif op == "defer":
             _check_values(e)       # before any mutation: a half-applied defer must not survive
