@@ -459,3 +459,48 @@ def test_a_year_scope_same_month_inversion_does_not_cover_the_bogus_window():
             "weight": 4, "bodies": "Нептун", "meaning": "Річний фон.", "natal": None}
     out = mood2.wide_relevant([span], date(2027, 11, 15), cap=3)
     assert out["period"] == [] and not out["dropped"]
+
+
+# --- t1353: the t1344 swap only reached same-month inversions — a month text's span crossing
+# a month boundary («з 5 жовтня до 14 листопада», extracted swapped) fell into the forward
+# bump and became an ~11-month background inside a monthly forecast ------------------------
+
+def test_a_cross_month_inverted_month_span_is_swapped_and_covers_its_day():
+    """TC1 — the regression: the year bump lost the real October–November window."""
+    span = {"scope": "місяць", "kind": "period", "from": "2026-11-14", "to": "2026-10-05",
+            "weight": 4, "bodies": "Марс", "meaning": "Переплутані межі.", "natal": None}
+    out = mood2.wide_relevant([span], date(2026, 11, 10), cap=3)
+    assert [e["bodies"] for e in out["period"]] == ["Марс"]
+    assert out["period"][0]["from"] == "2026-10-05"
+    assert out["period"][0]["to"] == "2026-11-14"
+    assert not out["dropped"]
+
+
+def test_a_cross_month_inverted_month_span_does_not_become_an_eleven_month_period():
+    """TC2 — the regression: a day after the true end was covered by the bogus span and
+    spoken in ПЕРІОД every morning."""
+    span = {"scope": "місяць", "kind": "period", "from": "2026-11-14", "to": "2026-10-05",
+            "weight": 4, "bodies": "Марс", "meaning": "Переплутані межі.", "natal": None}
+    out = mood2.wide_relevant([span], date(2026, 11, 20), cap=3)
+    assert out["period"] == []
+    assert not out["dropped"], "a day outside the swapped bounds simply is not covered"
+
+
+def test_a_genuine_year_crossing_span_still_takes_the_bump():
+    """TC3 — edge: December 20 → January 10 is the 21-day reading, not the 11-month swap."""
+    span = {"scope": "місяць", "kind": "period", "from": "2026-12-20", "to": "2026-01-10",
+            "weight": 4, "bodies": "Сатурн", "meaning": "Через новий рік.", "natal": None}
+    out = mood2.wide_relevant([span], date(2026, 12, 25), cap=3)
+    assert [e["bodies"] for e in out["period"]] == ["Сатурн"]
+    assert out["period"][0]["from"] == "2026-12-20"
+    assert out["period"][0]["to"] == "2027-01-10"
+
+
+def test_a_year_scope_cross_month_inversion_stays_forward_only():
+    """TC3b — edge: рік scope never swaps, whatever the months (t1321/t1347)."""
+    span = {"scope": "рік", "kind": "period", "from": "2027-11-20", "to": "2027-03-10",
+            "weight": 4, "bodies": "Нептун", "meaning": "Річний фон.", "natal": None}
+    out = mood2.wide_relevant([span], date(2027, 12, 1), cap=3)
+    assert [e["bodies"] for e in out["period"]] == ["Нептун"]
+    assert out["period"][0]["from"] == "2027-11-20"
+    assert out["period"][0]["to"] == "2028-03-10"

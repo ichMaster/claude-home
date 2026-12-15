@@ -444,11 +444,21 @@ def wide_relevant(entries, day: date, cap: int | None = None) -> dict:
                         bumped = to.replace(year=to.year + 1)
                     except ValueError:                   # 29 February
                         bumped = to.replace(year=to.year + 1, day=28)
-                    if bumped < frm:
+                    if str(entry.get("scope") or "") != "рік" and (frm - to) < (bumped - frm):
+                        # a cross-month inversion in a non-YEAR text may be a plain swap
+                        # too — the t1344 guard reached only same-month pairs, so a swapped
+                        # November «з 5 жовтня до 14 листопада» was bumped into a bogus
+                        # ~11-month background. Whichever repair yields the shorter span is
+                        # the plausible reading; a YEAR text stays forward-only (t1321,
+                        # t1347); a tie keeps the bump (t1353)
+                        frm, to = to, frm
+                        entry = dict(entry, **{"from": frm.isoformat(), "to": to.isoformat()})
+                    elif bumped < frm:
                         dropped.append(f"межі періоду переплутані: {label}")
                         continue
-                    to = bumped
-                    entry = dict(entry, to=to.isoformat())
+                    else:
+                        to = bumped
+                        entry = dict(entry, to=to.isoformat())
             if frm <= day <= to:
                 periods.append(entry)
         else:
