@@ -289,8 +289,11 @@ def test_failed_stage_exits_three_and_writes_nothing(monkeypatch, tmp_path, caps
 # He waits in Zirka's — «Не бачив від Зірки гороскоп сьогодні» — and a silent chat looks
 # exactly like a chat whose message was missed.
 
-def _failure_command(monkeypatch, bots=True):
+def _failure_command(monkeypatch, tmp_path, bots=True):
     seen = {}
+    # the repeat memo (t1360) is per day and lives in real state — point it at tmp, or one
+    # test silences the next and nothing reaches notify at all
+    monkeypatch.setattr(mood2, "NOTICE_MEMO", tmp_path / "mood2-notices.json")
 
     def fake_run(args, **kw):
         seen["args"] = args
@@ -307,9 +310,9 @@ def _failure_command(monkeypatch, bots=True):
     return seen["args"]
 
 
-def test_the_failure_speaks_in_her_chat_and_her_voice(monkeypatch):
+def test_the_failure_speaks_in_her_chat_and_her_voice(monkeypatch, tmp_path):
     """TC1 — the regression: the notice goes where the reading goes."""
-    args = _failure_command(monkeypatch)
+    args = _failure_command(monkeypatch, tmp_path)
     assert "--bot" in args and args[args.index("--bot") + 1] == "mood"
     assert "--voice-profile" in args
     assert args[args.index("--voice-profile") + 1] == mood2.conf2("voice_profile",
@@ -317,9 +320,9 @@ def test_the_failure_speaks_in_her_chat_and_her_voice(monkeypatch):
     assert args[-1] == "читання не склалось"
 
 
-def test_without_a_bot_of_its_own_it_still_goes_out(monkeypatch):
+def test_without_a_bot_of_its_own_it_still_goes_out(monkeypatch, tmp_path):
     """TC2 — a plain setup keeps the main bot."""
-    args = _failure_command(monkeypatch, bots=False)
+    args = _failure_command(monkeypatch, tmp_path, bots=False)
     assert "--bot" not in args
     assert args[-1] == "читання не склалось"
 
@@ -396,11 +399,12 @@ def test_a_missing_prompt_without_send_stays_in_the_terminal(monkeypatch, capsys
     assert "немає промпту" in capsys.readouterr().err
 
 
-def test_report_failure_survives_a_missing_astro2_block(monkeypatch):
+def test_report_failure_survives_a_missing_astro2_block(monkeypatch, tmp_path):
     """t1286 — report_failure is the net under a missing/clobbered astro2 block (t1281),
     so it must not read that block through require_config: doing so re-raised Unconfigured,
     the exception escaped main(), and the 08:15 morning stayed silent."""
     calls = []
+    monkeypatch.setattr(mood2, "NOTICE_MEMO", tmp_path / "mood2-notices.json")
     monkeypatch.setattr(mood2.subprocess, "run",
                         lambda cmd, **kw: calls.append(cmd) or None)
     monkeypatch.setattr(mood2, "conf",

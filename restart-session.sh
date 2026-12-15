@@ -19,7 +19,12 @@ esac
 hour=$(date +%H)
 quiet=""
 if [ "$hour" -ge 3 ] && [ "$hour" -lt 8 ]; then quiet="--quiet"; fi
-"$HOME/claude-home/notify.sh" $quiet "$warn — Ноос" >/dev/null 2>&1 || true
+# A restart nobody asked for and that works is not news: the nightly unit sets this flag and
+# the success path stays silent (t1363). Both failure paths below notify regardless — silence
+# must never hide a broken restart.
+scheduled="${NOOS_RESTART_SCHEDULED:-}"
+say() { [ -n "$scheduled" ] || "$HOME/claude-home/notify.sh" "$@"; }
+say $quiet "$warn — Ноос" >/dev/null 2>&1 || true
 
 note_chars=""
 if [ "$mode" = "--summary" ]; then
@@ -74,7 +79,7 @@ if [ -n "$new_pid" ] && [ "$new_pid" != "$old_pid" ]; then
       note=" Записка не склалась (/tmp/noos-handoff.log)."
     fi
   fi
-  "$HOME/claude-home/notify.sh" $quiet "Сесія перезапущена $what.$note $facts — у системній підказці. — Ноос"
+  say $quiet "Сесія перезапущена $what.$note $facts — у системній підказці. — Ноос"
 else
   rm -f "$HOME/claude-home/.fresh" "$HOME/claude-home/memory/handoff.md"
   "$HOME/claude-home/notify.sh" "Перезапуск не вдався: процес claude не піднявся. Глянь tmux attach -t claude. — Ноос"

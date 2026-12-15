@@ -1075,6 +1075,47 @@ def send(text: str) -> None:
         raise Undelivered("notify.sh повернув помилку — читання не дійшло")
 
 
+# The repeat memo for `report_failure`, deliberately outside the configured `astro2` block:
+# this net reports a missing block among other things, so its own state must not depend on one.
+NOTICE_MEMO = HOME / "status" / "state" / "mood2-notices.json"
+
+
+def notice_day() -> date:
+    """Which day a notice belongs to. A seam, so the memo can be tested across midnight."""
+    return datetime.now().astimezone().date()
+
+
+def notice_seen(text: str) -> bool:
+    """Whether this exact notice already went out today.
+
+    Never raises and never guesses: an unreadable memo reads as "not seen", so a lost memory
+    costs a duplicate rather than a silence (t1360).
+    """
+    try:
+        memo = json.loads(NOTICE_MEMO.read_text(encoding="utf-8"))
+        return (memo.get("day") == notice_day().isoformat()
+                and text in (memo.get("sent") or []))
+    except Exception:                                                    # noqa: BLE001
+        return False
+
+
+def notice_record(text: str) -> None:
+    """Remember a delivered notice for the rest of the day. Never raises."""
+    try:
+        try:
+            memo = json.loads(NOTICE_MEMO.read_text(encoding="utf-8"))
+        except Exception:                                                # noqa: BLE001
+            memo = {}
+        today = notice_day().isoformat()
+        sent = list(memo.get("sent") or []) if memo.get("day") == today else []
+        NOTICE_MEMO.parent.mkdir(parents=True, exist_ok=True)
+        NOTICE_MEMO.write_text(
+            json.dumps({"day": today, "sent": [*sent, text]}, ensure_ascii=False),
+            encoding="utf-8")
+    except Exception:                                                    # noqa: BLE001
+        pass
+
+
 def report_failure(text: str) -> None:
     """A --send run that stopped must say so in the chat: the 08:15 timer has no other mouth,
     and nothing watches its exit code — without this the reading just never arrives, with no
@@ -1097,10 +1138,15 @@ def report_failure(text: str) -> None:
     profile = conf(f"{CONFIG_KEY}.voice_profile", "zorya-reading")
     if profile:
         args += ["--voice-profile", str(profile)]
+    # The nightly review exercises `--send` several times a morning and hits the same
+    # refusal each time; one line used to arrive four to eight times (t1360).
+    if notice_seen(text):
+        return
     try:
         subprocess.run([*args, text], check=False, cwd=str(HOME), timeout=120)
     except Exception:                                                    # noqa: BLE001
         pass
+    notice_record(text)
 
 
 def main() -> int:

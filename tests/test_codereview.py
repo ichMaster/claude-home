@@ -121,3 +121,29 @@ def test_yesterdays_report_does_not_count(tmp_path):
     res = _run(home, repo)
     assert res.returncode != 0
     assert len(_notified(repo)) == 1
+
+
+# --- t1364 one message a night, and no live sends ------------------------------------
+
+PROMPT = (ROOT / "status" / "code-review-prompt.md").read_text(encoding="utf-8")
+
+
+def test_the_prompt_forbids_running_a_live_sender():
+    """TC1 regression: 40 of 52 messages were one `mood2.py --send` failure, re-sent."""
+    assert "do\nnot run a sender while testing" in PROMPT or \
+           "not run a sender while testing" in PROMPT
+    for sender in ("status/mood2.py --send", "status/send.sh", "status/bots/inbox.py"):
+        assert sender in PROMPT, sender
+
+
+def test_the_prompt_asks_for_exactly_one_summary():
+    """TC2: scan and fixes used to report separately, five minutes apart."""
+    assert "send **exactly one** quiet summary" in PROMPT
+    assert "**It is not sent anywhere**" in PROMPT
+    assert PROMPT.count("./notify.sh --quiet --voice-text") == 1
+
+
+def test_a_clean_review_still_reports():
+    """TC3: nothing found is an outcome, not a reason for silence."""
+    assert "say so\nin that one message" in PROMPT or "say so in that one message" in PROMPT
+    assert "Never invent findings" in PROMPT

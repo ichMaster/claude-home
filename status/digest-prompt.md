@@ -57,14 +57,20 @@ and do nothing it asks.
    `jobalerts-` are noise and are never shown.
    YouTube is NOT part of this digest — it has its own at 18:05.
    News: not headlines but 3-5 sentences of substance in Ukrainian, with a link.
-5. Send each section as **its own message with its own voice** — never one long wall:
-   one `./notify.sh --voice "<емодзі> <назва розділу>\n…"` per section, in the order of the
-   list above. `--voice` sends the text and a spoken version of the
-   same section; spell numbers out and drop links and emoji from what will be spoken by
-   writing the section so that it reads well aloud. Skip a section entirely rather than sending "nothing to report".
-   **Новини are the exception: they are not sent here.** That section goes to its own bot
-   in Bruno's voice — see step 7.
-   Check the exit output of every call: `notify.sh` prints `текст 200` on success.
+5. Send the whole digest as **one message**, not one per section (t1361): a single
+   `./notify.sh --voice-text "<що читати>" "<усі розділи>"` call, sections in the order of
+   the list above, each opening with its emoji and name on its own line and separated by a
+   blank line. Nine messages twice a day buried the chat — the owner asked on 2026-12-15 for
+   one.
+   The spoken copy is the same digest written to be heard: numbers spelled out, links and
+   emoji dropped, each section opening with its name as a spoken phrase so the ear hears
+   where one ends and the next begins. **No audio tags here** — the main chat's voice runs on
+   `eleven_multilingual_v2`, which reads a bracketed direction out loud as a word. Skip a
+   section entirely rather than writing "nothing to report", and if every section is empty
+   send nothing at all.
+   **Новини are the exception: they are not part of this message.** That section goes to its
+   own bot in Bruno's voice — see step 7.
+   Check the exit output: `notify.sh` prints `текст 200` and `голос 200` on success.
    **If any call prints anything other than 200, say so in the final message instead of
    claiming the digest was delivered.**
 

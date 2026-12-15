@@ -26,3 +26,24 @@ def _restore_configuration():
     yield
     import noosconf
     noosconf.reload()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_notice_memo(tmp_path_factory):
+    """No test may write the real repeat memo (t1360).
+
+    `report_failure()` remembers what it already said today in
+    `status/state/mood2-notices.json`; a test that leaves an entry there would silence a real
+    morning notice, which is exactly the failure that memo exists to make visible.
+    """
+    try:
+        import mood2
+    except Exception:                                                   # noqa: BLE001
+        yield                                                           # mood2 not imported
+        return
+    real = mood2.NOTICE_MEMO
+    mood2.NOTICE_MEMO = tmp_path_factory.mktemp("notices") / "mood2-notices.json"
+    try:
+        yield
+    finally:
+        mood2.NOTICE_MEMO = real

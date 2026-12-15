@@ -29,10 +29,15 @@ digests, Telegram replies) and the Ukrainian CLI flags of `tasks/store.py`.
 `noos-nightly-restart.timer` runs the default restart every day at **05:00**, so the
 session starts each morning with a fresh context and yesterday's thread in one page.
 
-Every restart announces itself in the chat before the session dies and reports the
-outcome afterwards, including the size of the handoff note. Between 03:00 and 08:00
-both messages go out with `notify.sh --quiet`: delivered with voice as usual, but
+A restart the owner asked for announces itself in the chat before the session dies and
+reports the outcome afterwards, including the size of the handoff note. Between 03:00 and
+08:00 both messages go out with `notify.sh --quiet`: delivered with voice as usual, but
 without a notification ping.
+
+**The nightly 05:00 restart is silent when it works** (t1363): its unit sets
+`NOOS_RESTART_SCHEDULED=1` and `restart-session.sh` then skips both success-path messages —
+a scheduled event that went as planned is not news. Both failure paths still speak,
+unconditionally, flag or no flag.
 
 The default restart runs `memory/handoff.py` first: a headless session reads the tail
 of the transcript and writes `memory/handoff.md` — what we are working on, what was just
@@ -356,9 +361,15 @@ indexed into `memory/sessions.db` (project `факти`), so search finds them.
   latest event in the `claude` tmux pane is `Login expired` / `OAuth session expired`, it
   alerts through `notify.sh` with the fix (`tmux attach -t claude` → `/login`), once and then
   every three hours while it lasts. `memory/handoff.py` refuses such an error as a note.
+  **The `loe` rule speaks once per outage** (t1359): the signature is today's and tomorrow's
+  windows plus a heads-up marker that fires inside `watch.loe_lead_min` (15) of a window's
+  start — the operator's «станом на …» republish stamp left it, because that stamp moves
+  several times a day over an unchanged schedule and used to re-announce the same outage.
 - `noos-digest.timer` — 08:03 and 20:03, `status/digest-headless.sh`: a separate
   headless session (`claude -p`) collects candidates, picks the news itself and sends
-  the digest as text and voice. **What it collects and which sections it writes are
+  the digest as **one message** — text plus voice in a single `notify.sh --voice-text`
+  call, every section in it (t1361). It used to send one message per section, which was
+  nine messages twice a day and the largest single source of chat traffic. **What it collects and which sections it writes are
   `digest.probes` and `digest.sections`** (t1260), rendered into the prompt by
   `status/tools/digest_prompt.py` — muting a source is an override in `config.local.json`,
   not an edit of a committed prompt; a malformed list falls back to the default. Candidates come from all eight topics; selection is two
@@ -385,9 +396,10 @@ indexed into `memory/sessions.db` (project `факти`), so search finds them.
   message with links.
 - `noos-weather-day.timer` — 08:00, `status/weather-send.sh --day`: the day's forecast
   (probe `forecast`).
-- `noos-weather.timer` — 11:00, 14:00, 17:00, 20:00 and 23:00,
-  `status/weather-send.sh`: the current weather. Together with the forecast at 08:00 that
-  is one message every three hours, and nothing inside the sleep window.
+- `noos-weather.timer` — **17:00 only** (t1362), `status/weather-send.sh`: one current
+  reading late in the day, when it has diverged from the morning forecast and there is still
+  evening left to act on it. It used to fire five times a day; the owner asked for less
+  («погоди не треба так часто», 2026-12-15). `/weather` still answers on demand.
 
 **IMPORTANT:** in headless runs disable **the Telegram plugin specifically**, not MCP as
 a whole: `--settings status/digest-settings.json` (it holds `enabledPlugins` with
@@ -1023,8 +1035,11 @@ the repo): first `<today>-scan.md` with every finding by severity, then `<today>
 with what was fixed. It **fixes only High and Medium** findings, each through the full
 task-driven flow above — task, spec, failing test first, smallest fix, green suite, commit
 referencing the task id — and **commits locally but never pushes**. Low findings are reported,
-not fixed. A quiet Telegram summary (`notify.sh --quiet`, it is the middle of the night)
-follows each report. A clean review is reported honestly, never padded with invented findings.
+not fixed. **One quiet Telegram summary at the end of the night** (`notify.sh --quiet`, it
+is the middle of the night), not one per report (t1364), and **nothing else in that session
+sends anything** — 40 of its 52 messages in the 8 days to 2026-12-15 were one
+`mood2.py --send` failure notice, re-sent every time a check-out run hit it. A clean review is
+reported honestly, never padded with invented findings.
 
 ## Git
 

@@ -9,7 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run_script(tmp_path, mode, systemctl_rc, pgrep_pids, seed_handoff=False):
+def run_script(tmp_path, mode, systemctl_rc, pgrep_pids, seed_handoff=False,
+               env_extra=None):
     """Drive the real script with HOME in tmp and stubbed systemctl/pgrep/sleep on PATH."""
     home = tmp_path
     ch = home / "claude-home"
@@ -46,7 +47,8 @@ def run_script(tmp_path, mode, systemctl_rc, pgrep_pids, seed_handoff=False):
         capture_output=True, text=True, timeout=30,
         env={"HOME": str(home), "USER": "tester",
              "PGREP_PIDS": pgrep_pids,
-             "PATH": f"{lbin}:{os.environ.get('PATH', '/usr/bin:/bin')}"})
+             "PATH": f"{lbin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+             **(env_extra or {})})
     return proc, (log.read_text(encoding="utf-8") if log.exists() else ""), ch
 
 

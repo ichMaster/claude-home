@@ -73,3 +73,26 @@ def test_the_script_hands_the_configured_probes_to_the_model(tmp_path):
     prompt = out.read_text()
     assert f"./status/run.sh {' '.join(probes)}`" in prompt
     assert "Build the вечірній digest" in prompt
+
+
+# --- t1361 one message for the whole digest -----------------------------------------
+
+PROMPT = (ROOT / "status" / "digest-prompt.md").read_text(encoding="utf-8")
+
+
+def test_the_prompt_asks_for_one_message_not_one_per_section():
+    """TC1 regression: nine messages twice a day were the largest source of chat traffic."""
+    assert "as **one message**" in PROMPT
+    assert "its own message with its own voice" not in PROMPT
+    assert PROMPT.count("./notify.sh --voice-text") >= 1
+
+
+def test_the_news_section_still_goes_to_its_own_bot():
+    """TC2: merging the main chat must not swallow the section that lives elsewhere."""
+    assert "./notify.sh --bot news --no-voice" in PROMPT
+    assert "--bot news --voice-profile news" in PROMPT
+
+
+def test_the_main_chat_digest_forbids_audio_tags():
+    """TC3: HAL-UA runs on eleven_multilingual_v2, which reads `[пауза]` out as a word."""
+    assert "No audio tags here" in PROMPT

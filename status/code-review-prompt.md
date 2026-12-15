@@ -74,21 +74,32 @@ reach the public repo. Create the directory if missing.
 **1. The scan report — written BEFORE any fix.** `status/state/code-review/<today>-scan.md`:
 the one-line verdict, then every finding grouped by severity (High / Medium / Low), each with
 file:line and the concrete failure it causes. This is the full picture of what the review
-found, fixed or not. Send its spoken summary to Telegram, quietly:
-
-`./notify.sh --quiet --voice-text "<spoken>" "<text>"`
-
-counts by severity and the gist — how many problems and how serious.
+found, fixed or not. **It is not sent anywhere** — the night sends one message, at the end.
 
 **2. The fix report — written AFTER fixing.** `status/state/code-review/<today>-fixes.md`:
 for each High/Medium finding, what you changed, the verification you ran, and the local commit
-hash; then what you deliberately left open and why. Send its own quiet Telegram summary:
-what was fixed, what stayed open, whether anything needs his attention in the morning.
+hash; then what you deliberately left open and why.
 
 Record the commit you reviewed up to in `status/state/code-review/last.txt`.
 
-Keep both spoken parts to a few sentences: numbers as words, no Latin, no links. If the scan
-found nothing, write a one-line scan report, skip the fix report, say so in one quiet message,
-and do not pad it.
+## One message, at the end (t1364)
+
+When both reports are written, send **exactly one** quiet summary — counts by severity, what
+was fixed, what stayed open, and whether anything needs his attention in the morning:
+
+`./notify.sh --quiet --voice-text "<spoken>" "<text>"`
+
+Two messages five minutes apart used to report one night's work; the owner asked on
+2026-12-15 for one. Keep the spoken part to a few sentences: numbers as words, no Latin, no
+links. If the scan found nothing, write a one-line scan report, skip the fix report, say so
+in that one message, and do not pad it.
+
+**Nothing else in this session sends anything.** Do not run `notify.sh` anywhere else, and do
+not run a sender while testing — `status/mood2.py --send`, `status/mood.py --send`,
+`status/send.sh`, `status/digest-headless.sh`, `status/*-send.sh` and
+`status/bots/inbox.py` all deliver to the owner's real chat. Forty of this review's fifty-two
+messages in the 8 days to 2026-12-15 were one `mood2.py --send` failure notice, re-sent every
+time a check-out run hit it. Use `--dry-run`, `--facts` or a test instead; a change whose only
+proof is a live send is reported as unverified rather than sent.
 
 Never invent findings to look busy. A clean review reported honestly is the good outcome.
