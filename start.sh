@@ -2,6 +2,18 @@
 # Start the always-on Claude Code session with the Telegram channel and Remote Control.
 # If claude exits, restart it after 5 seconds.
 export PATH="$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+
+# t1365: name the binary instead of inferring it from PATH. The user-local build under
+# ~/.local/bin can be updated without root; the packaged /usr/bin/claude needs sudo and is
+# kept only as the fallback for a machine that has nothing else.
+CLAUDE_BIN="${NOOS_CLAUDE_BIN:-}"
+if [ ! -x "$CLAUDE_BIN" ]; then
+  if [ -x "$HOME/.local/bin/claude" ]; then
+    CLAUDE_BIN="$HOME/.local/bin/claude"
+  else
+    CLAUDE_BIN=claude
+  fi
+fi
 cd "$HOME/claude-home" || exit 1
 # System prompt = persona + pinned facts + the permission block (tools/permissions.py,
 # t1102: the one machine-readable copy of what may happen without asking)
@@ -54,7 +66,7 @@ while true; do
   fi
   # t1188: the year token stands in only while the regular login is dead; re-decided per launch
   . "$HOME/claude-home/status/tools/claude-auth.sh"
-  claude "${ARGS[@]}"
+  "$CLAUDE_BIN" "${ARGS[@]}"
   echo "claude завершився, перезапуск через ${NOOS_RESTART_DELAY:-5} с (Ctrl-C щоб зупинити цикл)"
   sleep "${NOOS_RESTART_DELAY:-5}"
 done
