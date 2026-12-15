@@ -7,7 +7,9 @@
 import json, os, re, subprocess, sys, datetime
 from pathlib import Path
 sys.path.insert(0, str(Path.home() / "claude-home" / "status"))
+sys.path.insert(0, str(Path.home() / "claude-home" / "status" / "tools"))
 import uk_num as u
+import loe_say
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from noosconf import conf, path
@@ -42,24 +44,11 @@ p = probes.get("loe", {})
 v = p.get("value") or {}
 iv = v.get("intervals") or []
 if iv:
-    a, b = iv[0]
     cur = p.get("text", "")
     t = [cur.replace("Світло: ", "").capitalize()]
-    s = []
-    hm = now.strftime("%H:%M")
-    if a <= hm < b:
-        left = (datetime.datetime.strptime(b, "%H:%M") -
-                datetime.datetime.strptime(hm, "%H:%M")).seconds // 60
-        s.append(f"Зараз світла немає. Увімкнуть {u.at_time(b)}, це через {u.minutes(left)}.")
-    elif hm < a:
-        left = (datetime.datetime.strptime(a, "%H:%M") -
-                datetime.datetime.strptime(hm, "%H:%M")).seconds // 60
-        s.append(f"Світло вимкнуть {u.at_time(a)}, це через {u.minutes(left)}, і буде відсутнє {u.from_to(a, b)}.")
-    else:
-        s.append("Сьогоднішні відключення вже минули.")
-    s.append(f"Графік на сьогодні: {u.from_to(a, b)}, черга {u.cherga(v.get('cherga',''))}.")
-    if v.get("updated"):
-        s.append(f"Графік оновлювали {u.at_time(v['updated'])}.")
+    # the spoken state lives in tools/loe_say.py: intervals[0] alone gave a false
+    # all-clear on a two-window day, and strptime died on a 24:00 end (t1354)
+    s = loe_say.lines(iv, now.strftime("%H:%M"), v.get("cherga", ""), v.get("updated", ""))
     section("Світло", t, s)
 else:
     section("Світло", ["Відключень на сьогодні не заплановано."],
