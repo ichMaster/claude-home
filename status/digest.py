@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path.home() / "claude-home" / "status"))
 sys.path.insert(0, str(Path.home() / "claude-home" / "status" / "tools"))
 import uk_num as u
+import envfile
 import loe_say
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -127,9 +128,14 @@ else:
                    stdout=subprocess.DEVNULL)
     subprocess.run([str(HOME / ".venv-voice" / "bin" / "python"),
                     str(HOME / "voice" / "to_ogg.py"), mp3, ogg], stdout=subprocess.DEVNULL)
-    env = dict(l.strip().split("=", 1) for l in (HOME / ".env.telegram").read_text().splitlines() if "=" in l)
-    subprocess.run(["curl", "-sS", "-m", "60", "-X", "POST",
-                    f"https://api.telegram.org/bot{env['TELEGRAM_BOT_TOKEN']}/sendVoice",
-                    "-F", f"chat_id={env['TELEGRAM_CHAT_ID']}", "-F", f"voice=@{ogg}",
-                    "-o", "/dev/null"])
-    print("надіслано")
+    # the literal loader, not a raw split: a quoted token (tolerated since t1348) built a
+    # bot"…" URL and the unchecked curl still printed «надіслано» (t1355)
+    env = envfile.load(HOME / ".env.telegram")
+    tok, chat = env.get("TELEGRAM_BOT_TOKEN"), env.get("TELEGRAM_CHAT_ID")
+    if not (tok and chat):
+        sys.exit("немає TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID — голос не надіслано")
+    r = subprocess.run(["curl", "-sS", "--fail", "-m", "60", "-X", "POST",
+                        f"https://api.telegram.org/bot{tok}/sendVoice",
+                        "-F", f"chat_id={chat}", "-F", f"voice=@{ogg}",
+                        "-o", "/dev/null"])
+    print("надіслано" if r.returncode == 0 else "голос не надіслано")
