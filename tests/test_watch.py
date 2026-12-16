@@ -14,9 +14,10 @@ watch = importlib.import_module("watch")
 WARN = json.dumps([{"id": "loe", "severity": "warn", "text": "нова черга",
                     "value": {"schedule": "s1", "updated": "u1"}}])
 
-# the signature of WARN: windows, tomorrow's windows, the heads-up — the operator's
-# «станом на …» stamp left it in t1359, so an unchanged schedule stops repeating
-LOE_SIG = "s1||"
+# the signature of WARN: date-keyed windows plus the heads-up — the operator's «станом
+# на …» stamp left it in t1359, and the dates arrived with t1367 so midnight rotation
+# stops re-announcing. WARN has no intervals, so the lead marker is "" at any moment.
+LOE_SIG = watch.signature(json.loads(WARN)[0])
 
 
 def fake_run(probes_json, notify_rc, calls, probe_timeout=False, notify_timeout=False):

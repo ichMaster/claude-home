@@ -94,9 +94,18 @@ def signature(p, now=None):
     now = time.time() if now is None else now
     if pid == "loe":
         # the operator's «станом на …» stamp moves several times a day over an unchanged
-        # schedule, and every move used to re-announce the same outage (t1359)
-        tom = (v.get("tomorrow") or {}).get("schedule", "")
-        return f"{v.get('schedule')}|{tom}|{loe_lead(v, now)}"
+        # schedule, and every move used to re-announce the same outage (t1359). The entries
+        # are keyed by date so that midnight — tomorrow becoming today (t1291) — moves no
+        # key, and loe_changed() can tell rotation from news (t1367)
+        day = str(v.get("day") or "")
+        days = {}
+        if v.get("schedule"):
+            days[day] = v.get("schedule")
+        tom = v.get("tomorrow") or {}
+        if isinstance(tom, dict) and tom.get("schedule"):
+            days[str(tom.get("day") or "+1")] = tom.get("schedule")
+        return json.dumps({"days": days, "day": day, "lead": loe_lead(v, now)},
+                          ensure_ascii=False, sort_keys=True)
     if pid == "alarm":
         # the level too: a yellow→red escalation used to read as "no change" and stay
         # silent until the 3-hour reminder (t1222)
@@ -113,6 +122,34 @@ def signature(p, now=None):
     if pid.startswith("news:"):
         return str(len((v.get("items") or [])))
     return p.get("text", "")[:120]
+
+def loe_changed(prev_sig, sig):
+    """Whether the movement of the loe signature is news (t1367).
+
+    At midnight the probe serves tomorrow's windows as today's (t1291) and yesterday's
+    entry leaves the mapping — the same facts, re-announced at 00:05 every night the next
+    day had windows. A date leaving is not news. News is: a new or changed date entry, a
+    heads-up beginning (the new lead marker non-empty and moved), or today's windows being
+    withdrawn while the date is still today (the ✅ recovery).
+    """
+    if prev_sig == sig:
+        return False
+    try:
+        old, new = json.loads(prev_sig), json.loads(sig)
+    except (TypeError, ValueError):
+        return True            # a pre-t1367 flat signature: compared the old way, once
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return True
+    old_days = old.get("days") if isinstance(old.get("days"), dict) else {}
+    new_days = new.get("days") if isinstance(new.get("days"), dict) else {}
+    lead = str(new.get("lead") or "")
+    if lead and lead != str(old.get("lead") or ""):
+        return True
+    if any(old_days.get(d) != s for d, s in new_days.items()):
+        return True
+    cur = str(new.get("day") or "")
+    return bool(cur and cur not in new_days and old_days.get(cur))
+
 
 def load_state():
     """Torn state (kill mid-write) must not stop the watcher forever — alerts matter more
@@ -153,7 +190,8 @@ def main():
         sev = p.get("severity", "info")
         sig = signature(p, now)
         prev = state.get(pid, {})
-        changed = prev.get("sig") != sig
+        changed = (loe_changed(prev.get("sig"), sig) if pid == "loe"
+                   else prev.get("sig") != sig)
         stale = now - prev.get("sent", 0) > REMIND_AFTER
 
         if sev == "alert" and (changed or stale):

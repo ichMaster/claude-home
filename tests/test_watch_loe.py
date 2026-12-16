@@ -84,6 +84,65 @@ def test_a_second_window_gets_its_own_heads_up():
     assert watch.signature(rec(two), at("18:05")) == lead_second
 
 
+# --- t1367: midnight rollover is not news ---------------------------------------------------
+# At 00:05 the probe starts serving tomorrow's windows as today's (t1291) and yesterday's
+# entry leaves the signature — same facts, different string, and the watcher spoke every
+# night the next day had windows. main() compares loe through loe_changed().
+
+DAY16 = datetime.date(2026, 12, 16)
+
+
+def at16(hm):
+    h, m = (int(x) for x in hm.split(":"))
+    return datetime.datetime.combine(DAY16, datetime.time(h, m)).timestamp()
+
+
+def rec16(intervals, tomorrow=None):
+    v = {"cherga": "4.1", "intervals": intervals, "updated": "станом на 22:10 15.12.2026",
+         "schedule": ", ".join(f"{a}-{b}" for a, b in intervals),
+         "day": DAY16.isoformat()}
+    if tomorrow is not None:
+        v["tomorrow"] = {"day": "2026-12-17", "intervals": tomorrow,
+                         "schedule": ", ".join(f"{a}-{b}" for a, b in tomorrow)}
+    return {"id": "loe", "severity": "warn", "value": v, "text": "Світло: …"}
+
+
+TOM = [("08:00", "11:00")]
+
+
+def test_midnight_rollover_is_not_news():
+    """TC1 regression: the evening already said tomorrow's plan; 00:05 repeats nothing."""
+    evening = watch.signature(rec(ONE, tomorrow=TOM), at("23:35"))
+    after_midnight = watch.signature(rec16(TOM), at16("00:05"))
+    assert not watch.loe_changed(evening, after_midnight)
+
+
+def test_a_new_tomorrow_after_rollover_is_news():
+    """TC2: the operator publishing the 17th is the half he acts on in the evening."""
+    morning = watch.signature(rec16(TOM), at16("00:05"))
+    evening = watch.signature(rec16(TOM, tomorrow=[("13:00", "15:00")]), at16("20:05"))
+    assert watch.loe_changed(morning, evening)
+
+
+def test_a_withdrawn_today_schedule_is_news():
+    """TC3: outages cancelled mid-day — the ✅ recovery path must still see a change."""
+    with_windows = watch.signature(rec(ONE), at("09:00"))
+    cancelled = watch.signature(rec([]), at("10:00"))
+    assert watch.loe_changed(with_windows, cancelled)
+
+
+def test_an_old_flat_signature_reads_as_changed():
+    """TC4 edge: the pre-t1367 stored format compares the old way, once, then converts."""
+    assert watch.loe_changed("12:00-16:00||", watch.signature(rec(ONE), at("09:00")))
+
+
+def test_an_unchanged_day_is_not_news_via_loe_changed():
+    """The plain path: same record, same tick shape — silent."""
+    a = watch.signature(rec(ONE), at("09:00"))
+    b = watch.signature(rec(ONE), at("09:15"))
+    assert not watch.loe_changed(a, b)
+
+
 def test_a_day_without_outages_is_stable():
     """TC5 edge: nothing scheduled, and nothing to repeat about it."""
     assert (watch.signature(rec([]), at("09:00"))
