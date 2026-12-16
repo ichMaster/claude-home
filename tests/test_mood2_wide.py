@@ -504,3 +504,21 @@ def test_a_year_scope_cross_month_inversion_stays_forward_only():
     assert [e["bodies"] for e in out["period"]] == ["Нептун"]
     assert out["period"][0]["from"] == "2027-11-20"
     assert out["period"][0]["to"] == "2028-03-10"
+
+
+# --- t1371: the backward (t1320) branch must weigh the plain swap too ------------------------
+# Both sibling inversion branches compare the calendar repair against the from/to swap and
+# keep the shorter span; the year-back branch alone applied its repair unconditionally, so a
+# swapped month-span ending in the day's month was moved a year back, no longer contained
+# the day, and vanished with nothing in `dropped`.
+
+def test_a_swapped_span_ending_in_the_days_month_is_swapped_not_year_bumped():
+    """TC1 regression: «з 5 січня до 15 березня» returned as from=березень, to=січень."""
+    span = {"scope": "місяць", "kind": "period", "from": "2027-03-15", "to": "2027-01-05",
+            "weight": 4, "bodies": "Юпітер", "meaning": "Фон початку року.", "natal": None}
+    out = mood2.wide_relevant([span], date(2027, 1, 10), cap=3)
+    assert [e["bodies"] for e in out["period"]] == ["Юпітер"], \
+        "the swapped background must reach the reading, not vanish silently"
+    assert out["period"][0]["from"] == "2027-01-05"
+    assert out["period"][0]["to"] == "2027-03-15"
+    assert not out["dropped"]

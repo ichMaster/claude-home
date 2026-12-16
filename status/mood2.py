@@ -434,11 +434,22 @@ def wide_relevant(entries, day: date, cap: int | None = None) -> dict:
                         moved = frm.replace(year=frm.year - 1)
                     except ValueError:                   # 29 February
                         moved = frm.replace(year=frm.year - 1, day=28)
-                    if to < moved:
+                    if (frm - to) < (to - moved):
+                        # this backward repair used to be unconditional, and a swapped
+                        # month-span ending in the day's month was moved a year back,
+                        # contained no real day, and vanished with nothing in `dropped`
+                        # (t1371). Like the sibling branches (t1344, t1353): whichever
+                        # repair yields the shorter span is the plausible reading, and a
+                        # tie keeps the calendar repair
+                        frm, to = to, frm
+                        entry = dict(entry, **{"from": frm.isoformat(),
+                                               "to": to.isoformat()})
+                    elif to < moved:
                         dropped.append(f"межі періоду переплутані: {label}")
                         continue
-                    frm = moved
-                    entry = dict(entry, **{"from": frm.isoformat()})
+                    else:
+                        frm = moved
+                        entry = dict(entry, **{"from": frm.isoformat()})
                 else:
                     try:
                         bumped = to.replace(year=to.year + 1)
