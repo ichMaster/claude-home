@@ -1143,10 +1143,13 @@ def report_failure(text: str) -> None:
     if notice_seen(text):
         return
     try:
-        subprocess.run([*args, text], check=False, cwd=str(HOME), timeout=120)
+        res = subprocess.run([*args, text], check=False, cwd=str(HOME), timeout=120)
     except Exception:                                                    # noqa: BLE001
-        pass
-    notice_record(text)
+        return
+    # notify.sh's exit code is the delivery verdict (t1128): remembering an undelivered
+    # notice would silence the identical real one for the rest of the day (t1368)
+    if getattr(res, "returncode", 1) == 0:
+        notice_record(text)
 
 
 def main() -> int:
