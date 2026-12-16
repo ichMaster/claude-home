@@ -20,7 +20,9 @@ resp=$(curl -sS --connect-timeout 10 --max-time 120 -X POST \
   --config - \
   -H 'Content-Type: audio/ogg' \
   --data-binary @"$src" \
-  <<< "header = \"Authorization: Token ${DEEPGRAM_API_KEY}\"")
+  <<< "header = \"Authorization: Token ${DEEPGRAM_API_KEY}\"") || resp=""
+# an error body or a dead network must land in the empty-transcript branch below — the
+# Scribe fallback is FOR a failed Deepgram, and set -e used to kill the script first (t1370)
 txt=$(python3 -c '
 import json,sys
 d=json.loads(sys.stdin.read())
@@ -28,7 +30,7 @@ try:
     print(d["results"]["channels"][0]["alternatives"][0]["transcript"])
 except Exception:
     print(json.dumps(d, ensure_ascii=False)[:500], file=sys.stderr); sys.exit(1)
-' <<<"$resp")
+' <<<"$resp") || txt=""
 
 # Deepgram sometimes returns nothing on very short clips — fall back to ElevenLabs Scribe
 if [ -z "${txt// /}" ]; then
