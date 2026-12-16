@@ -65,13 +65,16 @@ def run_bounded(cmd, timeout):
         return None
 
 def loe_lead(v, now):
-    """The window start the moment is within `watch.loe_lead_min` of, or "".
+    """The start of the latest window whose `watch.loe_lead_min` lead has begun, or "".
 
     This is the whole heads-up rule: a quarter of an hour before an outage the signature
-    moves once, so one message goes out — and stops moving until the next window.
+    moves once, so one message goes out. The marker is sticky — it holds through the window
+    and after it, until the next window's lead — because it used to clear at the window
+    start, and that second move re-announced the outage it had just announced (t1366).
     """
     lead = conf("watch.loe_lead_min", 15) * 60
     day = datetime.date.fromtimestamp(now)
+    best, got = None, ""
     for pair in v.get("intervals") or []:
         try:
             h, m = (int(x) for x in str(pair[0]).split(":"))
@@ -79,9 +82,9 @@ def loe_lead(v, now):
                 day, datetime.time(h % 24, m)).timestamp() + (86400 if h >= 24 else 0)
         except (TypeError, ValueError, IndexError):
             continue          # a malformed interval is not worth killing the run over
-        if 0 <= start - now <= lead:
-            return str(pair[0])
-    return ""
+        if start - now <= lead and (best is None or start > best):
+            best, got = start, str(pair[0])
+    return got
 
 
 def signature(p, now=None):

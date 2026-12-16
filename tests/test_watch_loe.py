@@ -65,11 +65,23 @@ def test_the_heads_up_fires_once_inside_the_lead():
 
 
 def test_the_start_and_the_end_of_an_outage_are_silent():
-    """Inside the window and after it, the signature is the pre-outage one again — the
-    lights report that better than a message does."""
-    before = watch.signature(rec(ONE), at("11:30"))
-    assert watch.signature(rec(ONE), at("13:00")) == before
-    assert watch.signature(rec(ONE), at("17:00")) == before
+    """t1366 regression: the watcher compares each tick to the PREVIOUS stored signature, and
+    the last stored one is the lead-window's (the heads-up). The marker used to clear at the
+    window start, so the first in-window tick was a change and the outage was announced a
+    second time. Inside the window and after it, the signature must equal the 11:50 one."""
+    heads_up = watch.signature(rec(ONE), at("11:50"))
+    assert watch.signature(rec(ONE), at("12:05")) == heads_up
+    assert watch.signature(rec(ONE), at("13:00")) == heads_up
+    assert watch.signature(rec(ONE), at("17:00")) == heads_up
+
+
+def test_a_second_window_gets_its_own_heads_up():
+    """t1366 TC3: the sticky marker still moves for the next window — once."""
+    two = [("12:00", "16:00"), ("18:00", "20:00")]
+    after_first = watch.signature(rec(two), at("17:00"))
+    lead_second = watch.signature(rec(two), at("17:50"))
+    assert after_first != lead_second
+    assert watch.signature(rec(two), at("18:05")) == lead_second
 
 
 def test_a_day_without_outages_is_stable():
