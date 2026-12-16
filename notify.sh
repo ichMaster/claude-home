@@ -119,6 +119,16 @@ if cur:
     out.append(cur)
 sys.stdout.write("\0".join(out))')
 
+# the splitter runs in process substitution, whose exit status `set -e` cannot see: with
+# the venv python unrunnable this used to send nothing and still exit 0, so watch.py
+# recorded the undelivered warn as sent and silenced it forever (t1369, the t1128 class).
+# The whole text as one part is the honest fallback — an oversized one gets a 400 and a
+# non-zero exit, a visible failure instead of a silent success.
+if [ ${#parts[@]} -eq 0 ] && [ -n "$text" ]; then
+  echo "розбивач тексту не відповів — шлю одним шматком" >&2
+  parts=("$text")
+fi
+
 for part in "${parts[@]}"; do
   [ -z "$part" ] && continue
   set +e
