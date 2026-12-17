@@ -283,3 +283,45 @@ def test_day_word_today_and_tomorrow_are_unchanged():
     today = date(2026, 12, 3)
     assert cal.day_word(date(2026, 12, 3), today) == "сьогодні"
     assert cal.day_word(date(2026, 12, 4), today) == "завтра"
+
+
+# --- t1375: one unparsable event must not take the whole calendar down ----------------------
+
+BAD_ICS = """BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:bad1@test
+DTSTART;TZID=Europe/Kyiv:20261112T090000
+DTEND;TZID=Europe/Kyiv:garbage
+SUMMARY:Зламана
+END:VEVENT
+BEGIN:VEVENT
+UID:ok1@test
+DTSTART;TZID=Europe/Kyiv:20261112T100000
+DTEND;TZID=Europe/Kyiv:20261112T110000
+SUMMARY:Жива
+END:VEVENT
+END:VCALENDAR
+"""
+
+
+def test_a_garbled_dtend_skips_only_that_event():
+    """t1375 TC1 regression: the valid event survives its broken neighbour — the whole
+    calendar used to read «не прочитано» (the t1180 crash class)."""
+    got = cal.events(BAD_ICS, *window(12))
+    assert [e["summary"] for e in got] == ["Жива"]
+
+
+def test_a_garbled_dtstart_skips_only_that_event():
+    """t1375 TC2: same for the start."""
+    ics = BAD_ICS.replace("DTSTART;TZID=Europe/Kyiv:20261112T090000",
+                          "DTSTART;TZID=Europe/Kyiv:пусто").replace(
+                          "DTEND;TZID=Europe/Kyiv:garbage",
+                          "DTEND;TZID=Europe/Kyiv:20261112T093000")
+    got = cal.events(ics, *window(12))
+    assert [e["summary"] for e in got] == ["Жива"]
+
+
+def test_the_surviving_event_keeps_its_time():
+    """t1375 TC3 edge: no parsing state leaks from the broken event into the next."""
+    got = cal.events(BAD_ICS, *window(12))
+    assert [e["start"].hour for e in got] == [10]

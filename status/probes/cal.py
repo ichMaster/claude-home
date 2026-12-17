@@ -138,15 +138,20 @@ def events(ics, lo, hi):
             continue
         summary = (fields.get("SUMMARY") or ("", "(без назви)"))[1]
         loc = (fields.get("LOCATION") or ("", ""))[1]
-        sp, sv = fields["DTSTART"]
-        start, allday = parse_dt(sv, sp)
-        # RFC 5545 §3.6.1: with no DTEND an all-day event lasts one day — the one-hour
-        # default made it vanish after 01:00, the bug class t1296 fixed in noos_blocks (t1299)
-        dur = timedelta(days=1) if allday else timedelta(hours=1)
-        if "DTEND" in fields:
-            ep, ev = fields["DTEND"]
-            end, _ = parse_dt(ev, ep)
-            dur = end - start
+        try:
+            sp, sv = fields["DTSTART"]
+            start, allday = parse_dt(sv, sp)
+            # RFC 5545 §3.6.1: with no DTEND an all-day event lasts one day — the one-hour
+            # default made it vanish after 01:00, the bug class t1296 fixed in noos_blocks (t1299)
+            dur = timedelta(days=1) if allday else timedelta(hours=1)
+            if "DTEND" in fields:
+                ep, ev = fields["DTEND"]
+                end, _ = parse_dt(ev, ep)
+                dur = end - start
+        except Exception:
+            # one event a third-party emitter garbled must not take the whole calendar
+            # down — the rest of the feed stays visible (t1375, the t1180 crash class)
+            continue
 
         starts = []
         if "RRULE" in fields:
