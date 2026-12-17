@@ -154,3 +154,68 @@ def test_unparsable_times_do_not_raise():
     bad = {"id": "loe", "severity": "warn", "text": "x",
            "value": {"intervals": [("щось", "інше"), None, ("12:00",)]}}
     assert isinstance(watch.signature(bad, at("09:00")), str)
+
+
+# --- t1372: an API failure is said once; recovery to the same schedule is silent ------------
+# A failed fetch emits {ok: false, severity: warn} with no value. The t1367 signature read
+# that as an empty day — the «Графік недоступний» warn never fired, and the API coming back
+# re-announced the unchanged schedule.
+
+def fail_rec(text="Графік недоступний: HTTP 500"):
+    return {"id": "loe", "ok": False, "severity": "warn", "text": text}
+
+
+def test_an_api_failure_is_news_once():
+    """t1372 TC1 regression: the unavailability warn must go out."""
+    good = watch.signature(rec(ONE), at("09:00"))
+    fail = watch.signature(fail_rec(), at("09:15"), prev_sig=good)
+    assert watch.loe_changed(good, fail)
+
+
+def test_a_lasting_api_failure_is_not_news():
+    """t1372 TC2: said once, like a lasting outage of the electricity itself."""
+    good = watch.signature(rec(ONE), at("09:00"))
+    fail1 = watch.signature(fail_rec(), at("09:15"), prev_sig=good)
+    fail2 = watch.signature(fail_rec(), at("09:30"), prev_sig=fail1)
+    assert not watch.loe_changed(fail1, fail2)
+
+
+def test_recovery_to_an_unchanged_schedule_is_silent():
+    """t1372 TC3 regression: the schedule was announced before the API died."""
+    good = watch.signature(rec(ONE), at("09:00"))
+    fail = watch.signature(fail_rec(), at("09:15"), prev_sig=good)
+    back = watch.signature(rec(ONE), at("09:30"))
+    assert not watch.loe_changed(fail, back)
+
+
+def test_recovery_to_a_changed_schedule_is_news():
+    """t1372 TC4: a change must not be swallowed by the API outage."""
+    good = watch.signature(rec(ONE), at("09:00"))
+    fail = watch.signature(fail_rec(), at("09:15"), prev_sig=good)
+    back = watch.signature(rec([("12:30", "16:00")]), at("09:30"))
+    assert watch.loe_changed(fail, back)
+
+
+def test_a_different_error_text_is_not_news():
+    """t1372 TC5 edge: 500 turning into a timeout is the same unavailability."""
+    good = watch.signature(rec(ONE), at("09:00"))
+    fail1 = watch.signature(fail_rec("Графік недоступний: HTTP 500"), at("09:15"),
+                            prev_sig=good)
+    fail2 = watch.signature(fail_rec("Графік недоступний: мережа"), at("09:30"),
+                            prev_sig=fail1)
+    assert not watch.loe_changed(fail1, fail2)
+
+
+def test_a_failure_on_the_first_run_is_news():
+    """t1372 TC6 edge: nothing stored yet — the warn still goes out."""
+    fail = watch.signature(fail_rec(), at("09:15"), prev_sig=None)
+    assert watch.loe_changed(None, fail)
+
+
+# --- t1373: tomorrow's withdrawn outage is news ---------------------------------------------
+
+def test_a_withdrawn_tomorrow_is_news():
+    """t1373 TC1 regression: he plans the evening around a cancelled outage otherwise."""
+    announced = watch.signature(rec(ONE, tomorrow=TOM), at("20:00"))
+    withdrawn = watch.signature(rec(ONE, tomorrow=[]), at("20:15"))
+    assert watch.loe_changed(announced, withdrawn)

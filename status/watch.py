@@ -87,12 +87,28 @@ def loe_lead(v, now):
     return got
 
 
-def signature(p, now=None):
+def signature(p, now=None, prev_sig=None):
     """What counts as a change — one rule per probe."""
     v = p.get("value") or {}
     pid = p.get("id", "")
     now = time.time() if now is None else now
     if pid == "loe":
+        if not p.get("ok", True):
+            # a failed fetch is its own news, said once. The last good schedule rides
+            # along inside the signature, so recovery to an unchanged schedule stays
+            # silent and a schedule changed during the API outage still speaks (t1372)
+            carried = {}
+            try:
+                parsed = json.loads(prev_sig or "")
+                if isinstance(parsed, dict):
+                    carried = parsed
+            except (TypeError, ValueError):
+                pass
+            days = carried.get("days") if isinstance(carried.get("days"), dict) else {}
+            return json.dumps({"days": days, "day": str(carried.get("day") or ""),
+                               "lead": str(carried.get("lead") or ""),
+                               "fail": p.get("text", "")[:120]},
+                              ensure_ascii=False, sort_keys=True)
         # the operator's «станом на …» stamp moves several times a day over an unchanged
         # schedule, and every move used to re-announce the same outage (t1359). The entries
         # are keyed by date so that midnight — tomorrow becoming today (t1291) — moves no
@@ -128,9 +144,10 @@ def loe_changed(prev_sig, sig):
 
     At midnight the probe serves tomorrow's windows as today's (t1291) and yesterday's
     entry leaves the mapping — the same facts, re-announced at 00:05 every night the next
-    day had windows. A date leaving is not news. News is: a new or changed date entry, a
-    heads-up beginning (the new lead marker non-empty and moved), or today's windows being
-    withdrawn while the date is still today (the ✅ recovery).
+    day had windows. A past date leaving is not news. News is: a new or changed date entry,
+    a heads-up beginning (the new lead marker non-empty and moved), a current or future
+    date's windows being withdrawn (the ✅ recovery, or tomorrow cancelled — t1373), or the
+    schedule becoming unavailable (the fail marker, said once — t1372).
     """
     if prev_sig == sig:
         return False
@@ -140,6 +157,10 @@ def loe_changed(prev_sig, sig):
         return True            # a pre-t1367 flat signature: compared the old way, once
     if not isinstance(old, dict) or not isinstance(new, dict):
         return True
+    if new.get("fail"):
+        # unavailability of the schedule is said once; a lasting (or re-worded) API
+        # outage is the same news (t1372)
+        return not old.get("fail")
     old_days = old.get("days") if isinstance(old.get("days"), dict) else {}
     new_days = new.get("days") if isinstance(new.get("days"), dict) else {}
     lead = str(new.get("lead") or "")
@@ -147,8 +168,11 @@ def loe_changed(prev_sig, sig):
         return True
     if any(old_days.get(d) != s for d, s in new_days.items()):
         return True
+    # a date leaving the mapping is rotation only when it is already past: at midnight the
+    # leaving key is yesterday. Today's windows withdrawn (the ✅ recovery) or tomorrow's
+    # cancelled (t1373) both leave a key that is not before the current day — that is news
     cur = str(new.get("day") or "")
-    return bool(cur and cur not in new_days and old_days.get(cur))
+    return any(d not in new_days and d >= cur for d in old_days)
 
 
 def load_state():
@@ -188,8 +212,11 @@ def main():
     for p in probes:
         pid = p.get("id", "?")
         sev = p.get("severity", "info")
-        sig = signature(p, now)
         prev = state.get(pid, {})
+        # loe needs the stored signature: a failed fetch carries the last good schedule
+        # forward so recovery can be compared against it (t1372)
+        sig = signature(p, now, prev.get("sig"))
+
         changed = (loe_changed(prev.get("sig"), sig) if pid == "loe"
                    else prev.get("sig") != sig)
         stale = now - prev.get("sent", 0) > REMIND_AFTER
