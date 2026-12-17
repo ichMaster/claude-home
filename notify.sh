@@ -182,14 +182,17 @@ if [ "$voice" != 1 ]; then
   finish
 fi
 
-# for synthesis: strip emoji, bullets and links — they sound like garbage
+# for synthesis: strip emoji, bullets and links — they sound like garbage.
+# A scrubber the venv cannot run must not abort the script here: the text part is already
+# delivered, and a non-zero exit makes watch.py re-send that warn every 15 minutes (t1374,
+# the t1369 state on the voiced path). Unscrubbed speech is the lesser harm.
 spoken=$(printf '%s' "$vsrc" | "$HOME/claude-home/.venv-voice/bin/python" -c '
 import sys, re
 t = sys.stdin.read()
 t = re.sub(r"https?://\S+", "", t)
 t = re.sub(r"[•·🔴🟡⚡📌*_`#]", "", t)
 t = re.sub(r"[ \t]+", " ", t)
-print("\n".join(x.strip() for x in t.splitlines() if x.strip()))')
+print("\n".join(x.strip() for x in t.splitlines() if x.strip()))') || spoken="$vsrc"
 
 # a profile sets voice, model and settings for this message only; tags need the v4 model,
 # so the profile is the unit, not the voice alone

@@ -63,6 +63,16 @@ def test_a_dead_splitter_still_sends_the_text(tmp_path):
     assert res.returncode == 0, res.stderr
 
 
+def test_a_dead_python_on_the_voiced_path_keeps_exit_0(tmp_path):
+    """t1374 TC1 regression: watch.py sends its warns voiced (no --no-voice). With the venv
+    python broken, the text part is delivered and then the spoken-text scrubber used to kill
+    the script under set -e with exit 127 — so watch.py refused to persist state and re-sent
+    the same warn every 15 minutes. Delivered text means exit 0, whatever the voice did."""
+    res, sent = run_notify(tmp_path, "broken", "--no-stamp", "привіт")
+    assert "sendMessage" in sent, "текст не дійшов до curl"
+    assert res.returncode == 0, f"rc={res.returncode}\n{res.stderr}"
+
+
 def test_a_long_text_is_still_split(tmp_path):
     """TC2: the splitter path is unchanged — over 4096 characters means several parts."""
     text = "\n\n".join("абзац " * 100 for _ in range(10))     # ~7k characters
