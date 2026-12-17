@@ -34,6 +34,10 @@ if ! prompt=$(.venv-voice/bin/python status/tools/digest_prompt.py "$part"); the
   ./notify.sh "⚠️ Дайджест ($part) не вийшов — не вдалося зібрати промпт."
   exit 1
 fi
+# The date arrives as data computed here, not as an allowlisted `date` the injected
+# session could point at a file: `date -f .env.telegram` prints every secret line
+# verbatim, the same hole cat/head/tail were removed for (t1376, t1207).
+prompt="Сьогодні $(date +%F)."$'\n'"$prompt"
 # The unit's TimeoutStartSec kill SIGTERMs the whole cgroup, and a trap-less bash died
 # before reaching the guard below — the exact mode t1316's comment promised to cover
 # (t1317). claude runs in the background so `wait` is interruptible and the trap can
@@ -50,7 +54,6 @@ claude -p "$prompt" \
                  "Bash(.venv-voice/bin/python status/candidates.py:*)" \
                  "Bash(.venv-voice/bin/python status/tools/news_seen.py:*)" \
                  "Bash(.venv-voice/bin/python tasks/store.py list:*)" \
-                 "Bash(date:*)" \
                  "mcp__claude_ai_Gmail__search_threads" \
                  "mcp__claude_ai_Google_Calendar__list_events" \
                  "mcp__claude_ai_Google_Calendar__list_calendars" \

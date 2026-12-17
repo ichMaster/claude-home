@@ -113,6 +113,27 @@ def test_social_youtube_rule_is_exact():
                 f"social-headless.sh: Bash({rule}) auto-approves youtube.py flags"
 
 
+# --- t1376: date -f reads the secret files ---------------------------------------------------
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_no_file_reading_via_date(script):
+    """t1376 TC1: GNU `date -f <file>` prints every unparsable line verbatim, so
+    `date -f .env.telegram` echoes the tokens into the injected session's context —
+    the same hole cat/head/tail were removed for (t1207)."""
+    rules = re.findall(r'"Bash\(([^)]*)\)"', _code(script))
+    for rule in rules:
+        prefix = rule.split(":")[0].strip().split()[0]
+        assert prefix != "date", f"{script}: Bash({rule}) reads files via date -f"
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_the_prompt_still_knows_the_date(script):
+    """t1376 TC2: the one legitimate use the entry had — knowing the day — is served by
+    the wrapper injecting the date into the prompt as data."""
+    assert "$(date +%F)" in _code(script), \
+        f"{script} no longer tells the session today's date"
+
+
 def test_digest_prompt_call_still_matches_the_narrowed_rule():
     """t1257 TC3: the prescribed call must still be covered by the pinned prefix."""
     rules = re.findall(r'"Bash\(([^)]*)\)"', _code("status/digest-headless.sh"))

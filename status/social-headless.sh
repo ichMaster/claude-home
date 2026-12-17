@@ -21,11 +21,12 @@ on_term() {
   exit 143
 }
 trap on_term TERM INT
-claude -p "$(cat status/social-prompt.md)" \
+# The date is injected as data, never allowlisted as a tool: `date -f` reads the secret
+# files line by line (t1376, the t1207 hole one entry over).
+claude -p "Сьогодні $(date +%F)."$'\n'"$(cat status/social-prompt.md)" \
   --settings "$HOME/claude-home/status/digest-settings.json" \
   --allowedTools "Bash(./notify.sh:*)" "Bash(./status/run.sh:*)" \
                  "Bash(.venv-voice/bin/python status/probes/youtube.py)" \
-                 "Bash(date:*)" \
                  "mcp__claude_ai_Gmail__search_threads" \
   --disallowedTools "Write" "Edit" "MultiEdit" "NotebookEdit" &
 claude_pid=$!
